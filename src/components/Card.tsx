@@ -2,11 +2,13 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { BookNode, Highlight } from '../types'
 import { useStore } from '../store'
 import { VARIANT_BUTTONS, VARIANT_LABELS } from '../llm/prompts'
+import { speak, stopSpeaking } from '../tts'
 
 interface Props {
   node: BookNode
   compact?: boolean
   isParent?: boolean
+  isReader?: boolean
   variant?: 'column' | 'mm'
   onDragStart?: (e: React.PointerEvent) => void
   dragging?: boolean
@@ -54,9 +56,7 @@ function LeafBody({ node, highlights }: { node: BookNode; highlights: Highlight[
       </div>
     )
   }
-  if (node.html) {
-    return <div dangerouslySetInnerHTML={{ __html: node.html }} />
-  }
+  if (node.html) return <div dangerouslySetInnerHTML={{ __html: node.html }} />
   if (!node.text) return null
   const paras = node.text.split(/\n\n+/)
   return (
@@ -70,7 +70,15 @@ function LeafBody({ node, highlights }: { node: BookNode; highlights: Highlight[
   )
 }
 
-function CardInner({ node, compact = false, isParent = false, variant = 'column', onDragStart, dragging }: Props) {
+function CardInner({
+  node,
+  compact = false,
+  isParent = false,
+  isReader = false,
+  variant = 'column',
+  onDragStart,
+  dragging,
+}: Props) {
   const focus = useStore((s) => s.focus)
   const expanded = useStore((s) => s.expanded)
   const variants = useStore((s) => s.variants[node.id])
@@ -80,6 +88,8 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
   const contextMenu = useStore((s) => s.contextMenu)
   const pinned = useStore((s) => s.pinned)
   const nodeHighlights = useStore((s) => s.highlights[node.id] ?? [])
+  const speaking = useStore((s) => s.speaking)
+  const settings = useStore((s) => s.settings)
 
   const setFocus = useStore((s) => s.setFocus)
   const toggleExpand = useStore((s) => s.toggleExpand)
@@ -91,11 +101,13 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
   const setNote = useStore((s) => s.setNote)
   const setContextMenu = useStore((s) => s.setContextMenu)
   const addHighlight = useStore((s) => s.addHighlight)
+  const setSpeaking = useStore((s) => s.setSpeaking)
 
   const isFocused = focus === node.id
   const isOpen = expanded.has(node.id)
   const hasKids = node.children.length > 0
   const isPinned = pinned.has(node.id)
+  const isSpeakingNow = speaking === node.id
   const ref = useRef<HTMLDivElement>(null)
   const [sel, setSel] = useState<{ text: string; x: number; y: number } | null>(null)
 
@@ -104,7 +116,7 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
   }, [isFocused])
 
   useEffect(() => {
-    if (isParent) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+    if (isParent) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
   }, [isParent])
 
   useEffect(() => {
@@ -117,7 +129,9 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
   const isLeaf = node.kind === 'leaf'
   const idx = Math.min(faceIdx, Math.max(0, faces.length - 1))
   const face = isLeaf ? (faceIdx === 0 ? undefined : faces[faceIdx - 1]) : faces[idx]
-  const dots = isLeaf ? ['Raw', ...faces.map((f) => VARIANT_LABELS[f.kind])] : faces.map((f) => VARIANT_LABELS[f.kind])
+  const dots = isLeaf
+    ? ['Raw', ...faces.map((f) => VARIANT_LABELS[f.kind])]
+    : faces.map((f) => VARIANT_LABELS[f.kind])
 
   const handleVariantAction = (b: (typeof VARIANT_BUTTONS)[number]) => {
     const raw = faces.findIndex((f) => f.kind === b.kind)
@@ -130,6 +144,24 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
     }
     if (has && b.kind !== 'regen') setFace(node.id, i)
     else void requestVariant(node.id, b.kind)
+  }
+
+  const speakCard = async () => {
+    if (isSpeakingNow) {
+      stopSpeaking()
+      setSpeaking(null)
+      return
+    }
+    const text = face?.text ?? (isLeaf ? (node.text ?? '') : '')
+    if (!text.trim()) return
+    setSpeaking(node.id)
+    try {
+      await speak(text, settings.tts)
+    } catch (e) {
+      console.error('TTS error', e)
+    } finally {
+      setSpeaking(null)
+    }
   }
 
   const body = () => {
@@ -152,13 +184,11 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
       )
     }
     if (isLeaf) return <LeafBody node={node} highlights={nodeHighlights} />
-    if (node.kind === 'root') {
-      return <div className="empty">Book metadata — chapters branch to the right.</div>
-    }
+    if (node.kind === 'root') return <div className="empty">Book metadata — chapters branch to the right.</div>
     return <div className="empty">Right-click to generate a summary.</div>
   }
 
-  const showHead = compact || !(isLeaf && faceIdx === 0) || variant === 'mm'
+  const showHead = compact || !(isLeaf && faceIdx === 0) || variant === 'mm' || isReader
   const showCtxMenu = contextMenu?.nodeId === node.id
 
   const cardClass = [
@@ -169,6 +199,7 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
     isLeaf ? 'leaf' : '',
     dragging ? 'dragging' : '',
     compact ? 'compact' : '',
+    isReader ? 'reader-card' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -187,14 +218,10 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
     <div
       ref={ref}
       className={cardClass}
-      onPointerDown={() => {
-        if (!isFocused) setFocus(node.id)
-      }}
+      onPointerDown={() => { if (!isFocused) setFocus(node.id) }}
       onContextMenu={(e) => {
         e.preventDefault()
-        if (node.kind !== 'root') {
-          setContextMenu({ nodeId: node.id, x: e.clientX, y: e.clientY })
-        }
+        if (node.kind !== 'root') setContextMenu({ nodeId: node.id, x: e.clientX, y: e.clientY })
       }}
     >
       {showHead ? (
@@ -230,18 +257,13 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
                     key={label + i}
                     className="dot"
                     data-on={i === faceIdx}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setFace(node.id, i)
-                    }}
+                    onClick={(e) => { e.stopPropagation(); setFace(node.id, i) }}
                   >
                     {label}
                   </span>
                 ))}
               </div>
-              <span>
-                <kbd>[</kbd> <kbd>]</kbd>
-              </span>
+              <span><kbd>[</kbd> <kbd>]</kbd></span>
             </div>
           ) : null}
 
@@ -251,10 +273,7 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
                 <button
                   key={b.kind}
                   title={b.title}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleVariantAction(b)
-                  }}
+                  onClick={(e) => { e.stopPropagation(); handleVariantAction(b) }}
                 >
                   {b.quick}
                 </button>
@@ -262,12 +281,17 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
               <button
                 title={fav ? 'Unfavorite' : 'Favorite'}
                 data-on={fav}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  toggleFavorite(node.id)
-                }}
+                onClick={(e) => { e.stopPropagation(); toggleFavorite(node.id) }}
               >
                 ★
+              </button>
+              <button
+                title={isSpeakingNow ? 'Stop speaking' : 'Read aloud'}
+                data-on={isSpeakingNow}
+                className="tts-btn"
+                onClick={(e) => { e.stopPropagation(); void speakCard() }}
+              >
+                {isSpeakingNow ? '⏹' : '🔊'}
               </button>
             </div>
           ) : null}
@@ -288,10 +312,7 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
                 key={b.kind}
                 className="ctx-item"
                 data-has={has}
-                onClick={() => {
-                  handleVariantAction(b)
-                  setContextMenu(null)
-                }}
+                onClick={() => { handleVariantAction(b); setContextMenu(null) }}
               >
                 <kbd className="ctx-key">{i + 1}</kbd>
                 <span className="ctx-label">{b.label}</span>
@@ -302,33 +323,18 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
           <div
             className="ctx-item"
             data-has={fav}
-            onClick={() => {
-              toggleFavorite(node.id)
-              setContextMenu(null)
-            }}
+            onClick={() => { toggleFavorite(node.id); setContextMenu(null) }}
           >
             <kbd className="ctx-key">f</kbd>
             <span className="ctx-label">{fav ? '★ Unfavorite' : '☆ Favorite'}</span>
           </div>
           {hasKids ? (
             <>
-              <div
-                className="ctx-item"
-                onClick={() => {
-                  toggleExpand(node.id)
-                  setContextMenu(null)
-                }}
-              >
+              <div className="ctx-item" onClick={() => { toggleExpand(node.id); setContextMenu(null) }}>
                 <kbd className="ctx-key">↵</kbd>
                 <span className="ctx-label">{isOpen ? '◂ Close' : '▸ Open'}</span>
               </div>
-              <div
-                className="ctx-item"
-                onClick={() => {
-                  collapseAllBelow(node.id)
-                  setContextMenu(null)
-                }}
-              >
+              <div className="ctx-item" onClick={() => { collapseAllBelow(node.id); setContextMenu(null) }}>
                 <kbd className="ctx-key">c</kbd>
                 <span className="ctx-label">Collapse below</span>
               </div>
@@ -338,10 +344,7 @@ function CardInner({ node, compact = false, isParent = false, variant = 'column'
           <div
             className="ctx-item"
             data-has={isPinned}
-            onClick={() => {
-              togglePin(node.id)
-              setContextMenu(null)
-            }}
+            onClick={() => { togglePin(node.id); setContextMenu(null) }}
           >
             <kbd className="ctx-key">📌</kbd>
             <span className="ctx-label">{isPinned ? 'Unpin' : 'Pin (keep expanded)'}</span>

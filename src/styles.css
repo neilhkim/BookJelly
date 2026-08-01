@@ -626,6 +626,15 @@ kbd {
   color: var(--fav);
   border-color: var(--fav);
 }
+.card-quickbar .tts-btn[data-on='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
 
 /* ---------- mother (parent) highlight ---------- */
 
@@ -637,29 +646,102 @@ kbd {
   color: var(--accent);
 }
 
-/* ---------- reader column (leaf flip-through) ---------- */
+/* ---------- reader column (leaf page-turn mode) ---------- */
 
 .column.reader-col {
-  width: 600px;
-  max-width: 660px;
+  flex: 1;
+  min-width: 480px;
+  max-width: 820px;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.reader-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+.reader-pos {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.reader-nav-btns {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.nav-arrow {
+  padding: 3px 10px;
+  font-size: 14px;
+  border-radius: 6px;
+  min-width: 36px;
+  min-height: 32px;
+}
+.tts-col-btn { font-size: 16px; }
+
+/* Reader stage: card + invisible tap zones */
+.reader-stage {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.reader-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 22%;
+  z-index: 10;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.reader-zone.left { left: 0; }
+.reader-zone.right { right: 0; }
+.reader-zone:disabled { cursor: default; pointer-events: none; }
+.reader-zone:not(:disabled):hover { background: linear-gradient(to right, rgba(100,160,255,0.04), transparent); }
+.reader-zone.right:not(:disabled):hover { background: linear-gradient(to left, rgba(100,160,255,0.04), transparent); }
+
+/* The card itself fills the reader stage */
+.card.reader-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+}
+.card.reader-card .card-body {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.card.reader-card .card-head {
+  flex: 0 0 auto;
+}
+.card.reader-card .faces {
+  flex: 0 0 auto;
+}
+.card.reader-card .card-quickbar {
+  flex: 0 0 auto;
+  opacity: 1;
 }
 .column.reader-col .card-body.verbatim {
   font-family: ui-serif, Georgia, 'Palatino Linotype', 'Book Antiqua', Palatino, serif;
-  font-size: calc(var(--font-size, 14px) * 1.1);
-  line-height: 1.82;
-  max-height: none;
-  padding: 16px 22px;
+  font-size: calc(var(--font-size, 14px) * 1.15);
+  line-height: 1.88;
+  padding: 20px 28px;
   white-space: normal;
-  color: var(--text);
-}
-.column.reader-col .card.focused .card-body.verbatim {
   max-height: none;
-}
-.column.reader-col .card.leaf:not(.focused):not(.mother-active) {
-  opacity: 0.45;
-}
-.column.reader-col .card.leaf:not(.focused):not(.mother-active):hover {
-  opacity: 0.8;
 }
 
 /* paragraph spacing inside verbatim leaf */

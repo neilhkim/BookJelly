@@ -1,6 +1,6 @@
 import { useStore } from '../store'
 import { PROVIDERS } from '../llm/providers'
-import type { ProviderId } from '../types'
+import type { ProviderId, TtsProvider } from '../types'
 
 export function Settings() {
   const open = useStore((s) => s.settingsOpen)
@@ -98,6 +98,83 @@ export function Settings() {
             style={{ width: 70 }}
           />
           <span style={{ color: 'var(--dim)', fontSize: 12 }}>px (10-24)</span>
+        </div>
+
+        <hr style={{ border: 'none', borderTop: '1px solid var(--line)', margin: '14px 0' }} />
+        <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>Text-to-Speech</h3>
+
+        <div className="row">
+          <label>TTS provider</label>
+          <select
+            value={settings.tts?.provider ?? 'browser'}
+            onChange={(e) => update({ tts: { ...settings.tts, provider: e.target.value as TtsProvider } })}
+          >
+            <option value="browser">Browser (free, built-in)</option>
+            <option value="openai">OpenAI TTS</option>
+            <option value="azure">Azure Cognitive Services</option>
+            <option value="gemini">Google Cloud TTS</option>
+          </select>
+        </div>
+
+        {settings.tts?.provider === 'openai' && (
+          <>
+            <div className="row">
+              <label>OpenAI key</label>
+              <input type="password" value={settings.tts.openaiKey} placeholder="sk-…"
+                onChange={(e) => update({ tts: { ...settings.tts, openaiKey: e.target.value } })} />
+            </div>
+            <div className="row">
+              <label>Voice</label>
+              <select value={settings.tts.openaiVoice}
+                onChange={(e) => update({ tts: { ...settings.tts, openaiVoice: e.target.value } })}>
+                {['alloy','echo','fable','onyx','nova','shimmer'].map(v => <option key={v} value={v}>{v}</option>)}
+              </select>
+            </div>
+          </>
+        )}
+
+        {settings.tts?.provider === 'azure' && (
+          <>
+            <div className="row">
+              <label>Azure key</label>
+              <input type="password" value={settings.tts.azureKey} placeholder="Subscription key"
+                onChange={(e) => update({ tts: { ...settings.tts, azureKey: e.target.value } })} />
+            </div>
+            <div className="row">
+              <label>Region</label>
+              <input value={settings.tts.azureRegion} placeholder="eastus"
+                onChange={(e) => update({ tts: { ...settings.tts, azureRegion: e.target.value } })} />
+            </div>
+            <div className="row">
+              <label>Voice name</label>
+              <input value={settings.tts.azureVoice} placeholder="en-US-JennyNeural"
+                onChange={(e) => update({ tts: { ...settings.tts, azureVoice: e.target.value } })} />
+            </div>
+          </>
+        )}
+
+        {settings.tts?.provider === 'gemini' && (
+          <>
+            <div className="row">
+              <label>Google key</label>
+              <input type="password" value={settings.tts.geminiKey} placeholder="AIza…"
+                onChange={(e) => update({ tts: { ...settings.tts, geminiKey: e.target.value } })} />
+            </div>
+            <div className="row">
+              <label>Voice name</label>
+              <input value={settings.tts.geminiVoice} placeholder="en-US-Wavenet-D"
+                onChange={(e) => update({ tts: { ...settings.tts, geminiVoice: e.target.value } })} />
+            </div>
+          </>
+        )}
+
+        <div className="row">
+          <label>Speed</label>
+          <input type="range" min={0.5} max={2} step={0.1}
+            value={settings.tts?.rate ?? 1}
+            onChange={(e) => update({ tts: { ...settings.tts, rate: Number(e.target.value) } })}
+            style={{ flex: 1 }} />
+          <span style={{ color: 'var(--dim)', fontSize: 12, minWidth: 32 }}>{settings.tts?.rate ?? 1}×</span>
         </div>
 
         <p className="note">

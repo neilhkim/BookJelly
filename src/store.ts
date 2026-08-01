@@ -34,6 +34,13 @@ function defaultSettings(): Settings {
     view: 'miller',
     translateTo: 'Korean',
     fontSize: 14,
+    tts: {
+      provider: 'browser',
+      openaiKey: '', openaiVoice: 'nova',
+      azureKey: '', azureRegion: 'eastus', azureVoice: 'en-US-JennyNeural',
+      geminiKey: '', geminiVoice: 'en-US-Wavenet-D',
+      rate: 1,
+    },
   }
 }
 
@@ -73,8 +80,11 @@ interface State {
   setLoading: (s: string | null) => void
   setError: (s: string | null) => void
 
+  speaking: string | null
+
   setFocus: (id: string) => void
   setContextMenu: (m: { nodeId: string; x: number; y: number } | null) => void
+  setSpeaking: (id: string | null) => void
   togglePin: (id: string) => void
   addHighlight: (nodeId: string, text: string) => void
   removeHighlight: (nodeId: string, highlightId: string) => void
@@ -179,6 +189,7 @@ export const useStore = create<State>((set, get) => {
     expanded: new Set<string>(),
     focus: null,
     contextMenu: null,
+    speaking: null,
     pinned: new Set<string>(),
     highlights: {},
     sidebarOpen: false,
@@ -225,6 +236,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     setContextMenu: (contextMenu) => set({ contextMenu }),
+    setSpeaking: (speaking) => set({ speaking }),
 
     addHighlight(nodeId, text) {
       const id = `h-${Date.now()}-${Math.random().toString(36).slice(2)}`

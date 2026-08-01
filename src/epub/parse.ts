@@ -248,7 +248,7 @@ export async function parseEpub(file: File): Promise<Book> {
 
       // Para: accumulate until word budget is exhausted or parent changes.
       const wc = wordCount(text)
-      if (paraTexts.length > 0 && (paraParentId !== parent.id || paraWords + wc > 300)) {
+      if (paraTexts.length > 0 && (paraParentId !== parent.id || paraWords + wc > 150)) {
         flushParas()
       }
       if (!paraParentId) {

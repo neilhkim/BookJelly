@@ -1,25 +1,18 @@
 export type NodeKind = 'root' | 'chapter' | 'section' | 'leaf'
 
-/** Kinds of raw, verbatim leaf content. Only `para` is ever type-classified. */
 export type LeafKind = 'para' | 'code' | 'list' | 'quote' | 'table' | 'figure'
 
-/** LLM-assigned rhetorical role of a paragraph within its section. */
 export type ParaType = 'core' | 'support' | 'transition'
 
 export interface BookNode {
   id: string
   kind: NodeKind
   leafKind?: LeafKind
-  /** Hotkey level. root=1, chapter=2, section=3, subsection=4… and leaves are always 0. */
   level: number
-  /** True tree depth from the root, used for traversal. root=0. */
   depth: number
   title: string
-  /** Verbatim text of a leaf (also used as the summarization source for containers). */
   text?: string
-  /** Verbatim HTML for leaves whose structure matters (code, lists, tables, quotes). */
   html?: string
-  /** Blob URL for figure leaves. */
   src?: string
   alt?: string
   paraType?: ParaType
@@ -40,12 +33,10 @@ export interface Book {
   meta: BookMeta
   nodes: Record<string, BookNode>
   rootId: string
-  /** Every node id in document order — the canonical traversal sequence. */
   order: string[]
   addedAt: number
 }
 
-/** A flip-card face attached to a node. `summary` is face 0; the rest are on demand. */
 export type VariantKind =
   | 'summary'
   | 'regen'
@@ -59,7 +50,6 @@ export type VariantKind =
 export interface Variant {
   kind: VariantKind
   text: string
-  /** Set while a response is still streaming in. */
   pending?: boolean
   error?: string
   createdAt: number
@@ -71,8 +61,21 @@ export interface ProviderConfig {
   id: ProviderId
   apiKey: string
   model: string
-  /** Only meaningful for `custom` (any OpenAI-compatible endpoint). */
   baseUrl?: string
+}
+
+export type TtsProvider = 'browser' | 'openai' | 'azure' | 'gemini'
+
+export interface TtsConfig {
+  provider: TtsProvider
+  openaiKey: string
+  openaiVoice: string
+  azureKey: string
+  azureRegion: string
+  azureVoice: string
+  geminiKey: string
+  geminiVoice: string
+  rate: number
 }
 
 export interface Settings {
@@ -80,9 +83,9 @@ export interface Settings {
   providers: Record<ProviderId, ProviderConfig>
   theme: 'dark' | 'light'
   view: 'miller' | 'mindmap'
-  /** Target language for the translate card when the source is not English. */
   translateTo: string
   fontSize: number
+  tts: TtsConfig
 }
 
 export interface NodeUiState {
