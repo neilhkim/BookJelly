@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { visibleOrder } from '../nav'
 import { Card } from './Card'
@@ -28,6 +28,7 @@ export function Mindmap() {
   const setPos = useStore((s) => s.setPos)
 
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null)
+  const dragMoved = useRef(false)
 
   const { placed, width, height } = useMemo(() => {
     const vis = new Set(visibleOrder(book, expanded))

@@ -18,6 +18,10 @@ function textOf(el: Element): string {
   return (el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 
+function wordCount(text: string): number {
+  return text ? text.split(/\s+/).filter(Boolean).length : 0
+}
+
 /** Classify a block element into a leaf kind, or null if it is not leaf content. */
 function leafKindOf(tag: string): LeafKind | null {
   switch (tag) {
@@ -62,7 +66,6 @@ export async function parseEpub(file: File): Promise<Book> {
     identifier: metaText('identifier'),
   }
 
-  // manifest id -> { href, type, properties }
   const manifest = new Map<string, { href: string; type: string; props: string }>()
   for (const item of Array.from(opf.querySelectorAll('manifest > item'))) {
     manifest.set(item.getAttribute('id')!, {
@@ -72,7 +75,6 @@ export async function parseEpub(file: File): Promise<Book> {
     })
   }
 
-  // Extract images up front so figure leaves can render without another async hop.
   const imageUrls = new Map<string, string>()
   await Promise.all(
     Array.from(manifest.values())
@@ -87,7 +89,6 @@ export async function parseEpub(file: File): Promise<Book> {
   const spine = Array.from(opf.querySelectorAll('spine > itemref'))
     .map((r) => manifest.get(r.getAttribute('idref')!))
     .filter((m): m is NonNullable<typeof m> => !!m && m.type.includes('html'))
-    // The nav document is structure, not content — it would parse as a giant list leaf.
     .filter((m) => !m.props.split(/\s+/).includes('nav'))
 
   const nodes: Record<string, BookNode> = {}
@@ -121,7 +122,6 @@ export async function parseEpub(file: File): Promise<Book> {
     if (!body) continue
 
     const headings = Array.from(body.querySelectorAll('h1,h2,h3,h4,h5,h6'))
-    // The shallowest heading in the document titles the chapter; deeper ones nest under it.
     const baseLevel = headings.length
       ? Math.min(...headings.map((h) => Number(h.tagName[1])))
       : 1
@@ -136,27 +136,52 @@ export async function parseEpub(file: File): Promise<Book> {
       children: [],
     })
 
-    // Stack of open containers keyed by the heading level that opened them.
     const stack: { htmlLevel: number; id: string }[] = [{ htmlLevel: baseLevel, id: chapter.id }]
     const top = () => stack[stack.length - 1]
 
     const blocks = Array.from(body.children).flatMap(function flatten(el: Element): Element[] {
       const tag = el.tagName.toLowerCase()
-      // Unwrap pure containers so their block children become siblings in the flow.
       if ((tag === 'div' || tag === 'section' || tag === 'article' || tag === 'main') && el.children.length) {
         return Array.from(el.children).flatMap(flatten)
       }
       return [el]
     })
 
+    // Buffer for merging consecutive short paragraphs into a single card (≤300 words).
+    let paraTexts: string[] = []
+    let paraParentId = ''
+    let paraWords = 0
+    let paraDepth = 0
+
+    const flushParas = () => {
+      if (!paraTexts.length) return
+      const text = paraTexts.join('\n\n')
+      add({
+        id: newId('leaf'),
+        kind: 'leaf',
+        leafKind: 'para',
+        level: 0,
+        depth: paraDepth,
+        title: text.slice(0, 80),
+        text,
+        parent: paraParentId,
+        children: [],
+      })
+      paraTexts = []
+      paraParentId = ''
+      paraWords = 0
+      paraDepth = 0
+    }
+
     let skippedTitle = false
     for (const el of blocks) {
       const tag = el.tagName.toLowerCase()
 
       if (/^h[1-6]$/.test(tag)) {
+        flushParas()
         const hl = Number(tag[1])
         if (hl === baseLevel && !skippedTitle) {
-          skippedTitle = true // this heading already became the chapter title
+          skippedTitle = true
           continue
         }
         while (stack.length > 1 && top().htmlLevel >= hl) stack.pop()
@@ -179,6 +204,7 @@ export async function parseEpub(file: File): Promise<Book> {
       const parent = nodes[top().id]
 
       if (kind === 'figure') {
+        flushParas()
         const img = tag === 'img' ? el : el.querySelector('img')
         if (!img) continue
         const src = resolve(doc.href, img.getAttribute('src') ?? '')
@@ -203,19 +229,37 @@ export async function parseEpub(file: File): Promise<Book> {
       const text = kind === 'code' ? (el.textContent ?? '') : textOf(el)
       if (!text.trim()) continue
 
-      add({
-        id: newId('leaf'),
-        kind: 'leaf',
-        leafKind: kind,
-        level: 0,
-        depth: parent.depth + 1,
-        title: kind === 'para' ? text.slice(0, 80) : kind.toUpperCase(),
-        text,
-        html: kind === 'para' ? undefined : el.outerHTML,
-        parent: parent.id,
-        children: [],
-      })
+      if (kind !== 'para') {
+        flushParas()
+        add({
+          id: newId('leaf'),
+          kind: 'leaf',
+          leafKind: kind,
+          level: 0,
+          depth: parent.depth + 1,
+          title: kind.toUpperCase(),
+          text,
+          html: el.outerHTML,
+          parent: parent.id,
+          children: [],
+        })
+        continue
+      }
+
+      // Para: accumulate until word budget is exhausted or parent changes.
+      const wc = wordCount(text)
+      if (paraTexts.length > 0 && (paraParentId !== parent.id || paraWords + wc > 300)) {
+        flushParas()
+      }
+      if (!paraParentId) {
+        paraParentId = parent.id
+        paraDepth = parent.depth + 1
+      }
+      paraTexts.push(text)
+      paraWords += wc
     }
+
+    flushParas()
   }
 
   return {

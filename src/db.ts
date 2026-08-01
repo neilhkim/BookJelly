@@ -1,19 +1,15 @@
 import { get, set, del, keys } from 'idb-keyval'
-import type { Book, NodeUiState, Settings, Variant } from './types'
+import type { Book, Highlight, NodeUiState, Settings, Variant } from './types'
 
-/**
- * Everything generated or authored is cached per book, so reopening a book is instant
- * and no summary is ever paid for twice.
- */
 export interface BookCache {
   variants: Record<string, Variant[]>
   ui: Record<string, NodeUiState>
   paraTypes: Record<string, string>
-  /** Section ids whose summary+classification pass already ran. */
   classified: string[]
+  highlights: Record<string, Highlight[]>
 }
 
-const EMPTY: BookCache = { variants: {}, ui: {}, paraTypes: {}, classified: [] }
+const EMPTY: BookCache = { variants: {}, ui: {}, paraTypes: {}, classified: [], highlights: {} }
 
 const SETTINGS_KEY = 'bj:settings'
 const bookKey = (id: string) => `bj:book:${id}`

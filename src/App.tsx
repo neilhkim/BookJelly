@@ -1,22 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useStore } from './store'
 import { useKeys } from './useKeys'
 import { parseEpub } from './epub/parse'
+import { downloadHtml } from './epub/export'
 import { Miller } from './components/Miller'
-import { Mindmap } from './components/Mindmap'
 import { Keys, Settings } from './components/Settings'
+import { Sidebar } from './components/Sidebar'
 import * as db from './db'
+import { useState, useRef } from 'react'
 
 function Toolbar() {
   const book = useStore((s) => s.book)!
   const settings = useStore((s) => s.settings)
   const pregen = useStore((s) => s.pregen)
-  const update = useStore((s) => s.updateSettings)
+  const setSidebar = useStore((s) => s.setSidebar)
   const setOpen = useStore((s) => s.setSettingsOpen)
   const closeBook = useStore((s) => s.closeBook)
-  const resetPositions = useStore((s) => s.resetPositions)
-  const pregenChapters = useStore((s) => s.pregenChapters)
   const expandAllTo = useStore((s) => s.expandAllTo)
+  const pregenChapters = useStore((s) => s.pregenChapters)
+  const pregenAll = useStore((s) => s.pregenAll)
 
   return (
     <div className="toolbar">
@@ -25,37 +27,29 @@ function Toolbar() {
         {book.meta.title}
       </span>
       {book.meta.creator ? <span className="pill">{book.meta.creator}</span> : null}
-
       <span className="spacer" />
-
-      <div className="seg">
-        <button data-on={settings.view === 'miller'} onClick={() => update({ view: 'miller' })}>
-          Columns
-        </button>
-        <button data-on={settings.view === 'mindmap'} onClick={() => update({ view: 'mindmap' })}>
-          Mindmap
-        </button>
-      </div>
-
-      {settings.view === 'mindmap' ? (
-        <button onClick={resetPositions} title="Snap every card back to auto-layout">
-          Reset layout
-        </button>
-      ) : null}
-
-      <button onClick={() => expandAllTo(3)} title="Open every chapter">
-        Expand chapters
-      </button>
+      <button onClick={() => expandAllTo(3)} title="Open every chapter">Chapters</button>
       <button onClick={() => void pregenChapters()} disabled={pregen.running}>
-        {pregen.running ? `Summarizing ${pregen.done}/${pregen.total}…` : 'Pre-gen chapters'}
+        {pregen.running ? `Summarizing ${pregen.done}/${pregen.total}…` : 'Summarize all'}
       </button>
+      <button onClick={() => setSidebar(true, 'highlights')} title="Highlights, notes, favorites">◆ Review</button>
       <button
-        onClick={() => update({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
+        disabled={pregen.running}
+        onClick={async () => {
+          await pregenAll()
+          downloadHtml(book, useStore.getState().variants, useStore.getState().highlights)
+        }}
+        title="Generate all missing summaries then download as HTML"
+      >
+        {pregen.running ? null : '↓ HTML'}
+      </button>
+      <button onClick={() => setOpen(true)}>Settings</button>
+      <button
+        onClick={() => useStore.getState().updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
         title="Toggle theme"
       >
         {settings.theme === 'dark' ? '☾' : '☀'}
       </button>
-      <button onClick={() => setOpen(true)}>Settings</button>
       <button onClick={closeBook}>Close</button>
     </div>
   )
@@ -142,6 +136,16 @@ export default function App() {
     document.documentElement.dataset.theme = settings.theme
   }, [settings.theme])
 
+  useEffect(() => {
+    document.documentElement.style.setProperty('--font-size', `${settings.fontSize ?? 14}px`)
+  }, [settings.fontSize])
+
+  useEffect(() => {
+    const close = () => useStore.getState().setContextMenu(null)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [])
+
   const onFile = useCallback(
     async (f: File) => {
       setLoading(`Parsing ${f.name}…`)
@@ -168,11 +172,16 @@ export default function App() {
         </div>
       ) : null}
 
-      {book ? (
-        <div className="canvas">{settings.view === 'miller' ? <Miller /> : <Mindmap />}</div>
-      ) : (
-        <Landing onFile={onFile} />
-      )}
+      <div className="app-body">
+        {book ? (
+          <div className="canvas">
+            <Miller />
+          </div>
+        ) : (
+          <Landing onFile={onFile} />
+        )}
+        <Sidebar />
+      </div>
 
       <Settings />
     </div>

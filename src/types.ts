@@ -82,10 +82,16 @@ export interface Settings {
   view: 'miller' | 'mindmap'
   /** Target language for the translate card when the source is not English. */
   translateTo: string
+  fontSize: number
 }
 
 export interface NodeUiState {
   favorite?: boolean
-  /** Free-form mindmap position, relative to the auto-layout origin. */
   pos?: { x: number; y: number }
+}
+
+export interface Highlight {
+  id: string
+  text: string
+  createdAt: number
 }

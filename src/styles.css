@@ -51,7 +51,7 @@ body,
 body {
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.55 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font: var(--font-size, 14px)/1.55 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   overflow: hidden;
 }
 
@@ -234,6 +234,26 @@ textarea:focus {
 .card.leaf {
   background: var(--bg-2);
 }
+.card.compact {
+  opacity: 0.55;
+  transition:
+    border-color 0.1s,
+    box-shadow 0.1s,
+    opacity 0.1s;
+}
+.card.compact:hover,
+.card.compact.focused {
+  opacity: 1;
+}
+.card.compact .card-head {
+  border-bottom: none;
+  padding: 4px 9px;
+}
+.card.compact .card-head .name {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+}
 
 .card-head {
   display: flex;
@@ -300,7 +320,7 @@ textarea:focus {
   padding: 9px 11px;
   max-height: 300px;
   overflow: auto;
-  font-size: 13.5px;
+  font-size: var(--font-size, 14px);
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -309,7 +329,7 @@ textarea:focus {
   max-height: 460px;
 }
 .card-body.verbatim {
-  font-size: 13.5px;
+  font-size: var(--font-size, 14px);
 }
 .card-body pre {
   background: var(--bg);
@@ -527,4 +547,276 @@ kbd {
 }
 .banner.err {
   background: color-mix(in srgb, var(--danger) 25%, var(--bg-2));
+}
+
+/* ---------- context menu ---------- */
+
+.ctx-menu {
+  position: fixed;
+  z-index: 200;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+  min-width: 160px;
+  font-size: 13px;
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--text);
+}
+.ctx-item:hover {
+  background: var(--card-hi);
+}
+.ctx-item[data-has='true'] .ctx-label {
+  color: var(--accent);
+}
+.ctx-key {
+  font: 11px ui-monospace, monospace;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 5px;
+  background: var(--bg-2);
+  color: var(--dim);
+  flex: 0 0 auto;
+  min-width: 20px;
+  text-align: center;
+}
+.ctx-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 3px 6px;
+}
+
+/* ---------- quickbar ---------- */
+
+.card-quickbar {
+  display: flex;
+  gap: 3px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--line);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.card:hover .card-quickbar,
+.card.focused .card-quickbar {
+  opacity: 1;
+}
+.card-quickbar button {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--faint);
+  border-color: var(--line);
+  line-height: 1.4;
+}
+.card-quickbar button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+  background: var(--card-hi);
+}
+.card-quickbar button[data-on='true'] {
+  color: var(--fav);
+  border-color: var(--fav);
+}
+
+/* ---------- mother (parent) highlight ---------- */
+
+.card.mother-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.card.mother-active .card-head .name {
+  color: var(--accent);
+}
+
+/* ---------- reader column (leaf flip-through) ---------- */
+
+.column.reader-col {
+  width: 600px;
+  max-width: 660px;
+}
+.column.reader-col .card-body.verbatim {
+  font-family: ui-serif, Georgia, 'Palatino Linotype', 'Book Antiqua', Palatino, serif;
+  font-size: calc(var(--font-size, 14px) * 1.1);
+  line-height: 1.82;
+  max-height: none;
+  padding: 16px 22px;
+  white-space: normal;
+  color: var(--text);
+}
+.column.reader-col .card.focused .card-body.verbatim {
+  max-height: none;
+}
+.column.reader-col .card.leaf:not(.focused):not(.mother-active) {
+  opacity: 0.45;
+}
+.column.reader-col .card.leaf:not(.focused):not(.mother-active):hover {
+  opacity: 0.8;
+}
+
+/* paragraph spacing inside verbatim leaf */
+.leaf-para {
+  margin: 0 0 1.1em;
+  overflow-wrap: anywhere;
+}
+.leaf-para:last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- highlight mark ---------- */
+
+mark {
+  background: color-mix(in srgb, var(--fav) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* floating highlight button */
+.hl-btn {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  margin-top: -6px;
+  background: var(--card);
+  border: 1px solid var(--accent-dim);
+  border-radius: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+  z-index: 300;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+.hl-btn:hover {
+  background: var(--accent-dim);
+  color: var(--text);
+}
+
+/* ---------- app-body / sidebar layout ---------- */
+
+.app-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-body .canvas {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+.app-body .drop {
+  flex: 1;
+}
+
+/* ---------- sidebar ---------- */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  flex: 0 0 320px;
+  border-left: 1px solid var(--line);
+  background: var(--bg-2);
+  min-height: 0;
+}
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  gap: 4px;
+}
+.sidebar-tabs {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  flex-wrap: wrap;
+}
+.sidebar-tabs button {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+.sidebar-tabs button[data-on='true'] {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.sidebar-close {
+  font-size: 13px;
+  padding: 2px 7px;
+  color: var(--faint);
+  border-color: transparent;
+  flex: 0 0 auto;
+}
+.sidebar-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sidebar-empty {
+  color: var(--faint);
+  font-size: 13px;
+  font-style: italic;
+  padding: 12px 4px;
+}
+.sidebar-item {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sidebar-item-text {
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.5;
+}
+.sidebar-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+.sidebar-link {
+  font-size: 11.5px;
+  color: var(--accent);
+  border-color: transparent;
+  padding: 1px 4px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+.sidebar-link:hover {
+  background: var(--card-hi);
+  border-color: var(--line);
+}
+.sidebar-del {
+  font-size: 11px;
+  color: var(--faint);
+  border-color: transparent;
+  padding: 1px 5px;
+  flex: 0 0 auto;
+}
+.sidebar-del:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }

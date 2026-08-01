@@ -86,10 +86,23 @@ export function Settings() {
           </div>
         </div>
 
+        <div className="row">
+          <label>Font size</label>
+          <input
+            type="number"
+            min={10}
+            max={24}
+            step={1}
+            value={settings.fontSize ?? 14}
+            onChange={(e) => update({ fontSize: Math.max(10, Math.min(24, Number(e.target.value))) })}
+            style={{ width: 70 }}
+          />
+          <span style={{ color: 'var(--dim)', fontSize: 12 }}>px (10-24)</span>
+        </div>
+
         <p className="note">
-          The key is stored in this browser's localStorage in plain text and sent directly from this
-          page to the provider. That is fine for a local tool on a machine you control; don't use a
-          shared computer or a key with broad access.
+          The key is stored in this browser&apos;s localStorage in plain text and sent directly from
+          this page to the provider. Fine for a local tool on a machine you control.
         </p>
 
         <div className="keys" style={{ marginTop: 14 }}>
@@ -106,19 +119,18 @@ export function Settings() {
 }
 
 const KEYS: [string, string][] = [
-  ['1 … 9', 'Jump to that level (up always; down only if already open)'],
+  ['1 ... 9', 'Jump to that level (up always; down only if already open)'],
   ['0', 'Jump to raw content'],
   ['Ctrl+Shift+digit', 'Force the tree open and jump there'],
-  ['Alt+↑ / ↓', 'Previous / next card at this level, best available'],
-  ['Ctrl+Shift+↑ / ↓', 'Force open and go to the next card at this exact level'],
-  ['Alt+→ / ←', 'Into first child (if open) / out to parent'],
-  ['Ctrl+Shift+→', 'Open one level to the right and go in'],
-  ['Ctrl+Shift+←', 'Collapse this card and go to parent'],
+  ['Alt+Up / Down', 'Previous / next card at this level, best available'],
+  ['Ctrl+Shift+Up / Down', 'Force open and go to the next card at this exact level'],
+  ['Alt+Right / Left', 'Into first child (force-open) / out to parent'],
+  ['Ctrl+Shift+Right', 'Open one level to the right and go in'],
+  ['Ctrl+Shift+Left', 'Collapse this card and go to parent'],
   ['Enter', 'Open / close this card'],
   ['c', 'Collapse everything below this card'],
   ['f', 'Favorite'],
-  ['[ / ]', 'Flip through this card’s faces'],
-  ['v', 'Switch columns ⇄ mindmap'],
+  ['[ / ]', "Flip through this card's faces"],
   ['Ctrl+,', 'Settings'],
 ]
 

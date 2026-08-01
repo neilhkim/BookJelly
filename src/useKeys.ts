@@ -1,26 +1,26 @@
 import { useEffect } from 'react'
 import { useStore } from './store'
+import { VARIANT_BUTTONS } from './llm/prompts'
 import {
   jumpToLevel,
   stepBestAvailable,
   stepForceSameLevel,
-  stepIn,
   stepInForce,
   stepOut,
 } from './nav'
 
 /**
- * Global key handling.
- *   digits          jump to that level (0 = raw content); ctrl+shift forces the tree open
- *   alt+arrows      move to the best already-visible target
- *   ctrl+shift+…    the forcible variant: opens whatever it needs to
- *   [ ]             flip through a card's faces
+ * The node we left when pressing alt+left. Alt+right will return here if it is
+ * still a direct child of the current focus. Reset whenever a different navigation
+ * fires so a stale pointer does not teleport the user unexpectedly.
  */
+let navBack: string | null = null
+
 export function useKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = useStore.getState()
-      const { book, focus, expanded, settings } = st
+      const { book, focus, expanded } = st
 
       const tag = (e.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
@@ -30,6 +30,40 @@ export function useKeys() {
         st.setSettingsOpen(true)
         return
       }
+
+      // Context menu open: 1–7 trigger variant actions, Escape closes.
+      if (st.contextMenu) {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          st.setContextMenu(null)
+          return
+        }
+        const idx = parseInt(e.key) - 1
+        if (idx >= 0 && idx < VARIANT_BUTTONS.length && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault()
+          const { contextMenu } = st
+          if (!book) return
+          const node = book.nodes[contextMenu.nodeId]
+          const faces = st.variants[contextMenu.nodeId] ?? []
+          const isLeaf = node.kind === 'leaf'
+          const b = VARIANT_BUTTONS[idx]
+          const raw = faces.findIndex((f) => f.kind === b.kind)
+          const i = isLeaf ? raw + 1 : raw
+          const has = faces.some((f) => f.kind === b.kind)
+          if (b.kind === 'note') {
+            if (raw === -1) st.setNote(contextMenu.nodeId, '')
+            else st.setFace(contextMenu.nodeId, i)
+          } else if (has && b.kind !== 'regen') {
+            st.setFace(contextMenu.nodeId, i)
+          } else {
+            void st.requestVariant(contextMenu.nodeId, b.kind)
+          }
+          st.setContextMenu(null)
+          return
+        }
+        return
+      }
+
       if (!book || !focus) return
 
       const force = (e.ctrlKey || e.metaKey) && e.shiftKey
@@ -37,6 +71,7 @@ export function useKeys() {
 
       if (/^[0-9]$/.test(e.key) && !alt) {
         e.preventDefault()
+        navBack = null
         st.applyNav(jumpToLevel(book, focus, Number(e.key), expanded, force))
         return
       }
@@ -45,37 +80,48 @@ export function useKeys() {
         case 'ArrowDown':
           if (force) {
             e.preventDefault()
+            navBack = null
             st.applyNav(stepForceSameLevel(book, focus, 1, expanded))
           } else if (alt) {
             e.preventDefault()
+            navBack = null
             st.applyNav(stepBestAvailable(book, focus, 1, expanded))
           }
           return
         case 'ArrowUp':
           if (force) {
             e.preventDefault()
+            navBack = null
             st.applyNav(stepForceSameLevel(book, focus, -1, expanded))
           } else if (alt) {
             e.preventDefault()
+            navBack = null
             st.applyNav(stepBestAvailable(book, focus, -1, expanded))
           }
           return
         case 'ArrowRight':
-          if (force) {
+          if (force || alt) {
             e.preventDefault()
-            st.applyNav(stepInForce(book, focus, expanded))
-          } else if (alt) {
-            e.preventDefault()
-            st.applyNav(stepIn(book, focus, expanded))
+            // Return to the child we came from (if alt+left set it), else force-open next level.
+            if (alt && navBack !== null && book.nodes[navBack]?.parent === focus) {
+              st.setFocus(navBack)
+              navBack = null
+            } else {
+              navBack = null
+              st.applyNav(stepInForce(book, focus, expanded))
+            }
           }
           return
         case 'ArrowLeft':
           if (force) {
             e.preventDefault()
+            navBack = null
             st.collapseAllBelow(focus)
             st.applyNav(stepOut(book, focus))
           } else if (alt) {
             e.preventDefault()
+            // Remember where we are, then go to parent.
+            navBack = focus
             st.applyNav(stepOut(book, focus))
           }
           return
@@ -99,13 +145,11 @@ export function useKeys() {
           e.preventDefault()
           st.toggleExpand(focus)
           return
-        case 'v':
-          e.preventDefault()
-          st.updateSettings({ view: settings.view === 'miller' ? 'mindmap' : 'miller' })
-          return
         case '?':
           e.preventDefault()
           st.setSettingsOpen(true)
+          return
+        case 'Escape':
           return
       }
     }

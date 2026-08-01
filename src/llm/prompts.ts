@@ -38,7 +38,7 @@ export function sectionWithTypesPrompt(title: string, text: string, paragraphs: 
 
 export const VARIANT_LABELS: Record<VariantKind, string> = {
   summary: 'Summary',
-  regen: 'Regen',
+  regen: 'Summary',
   eli5: 'ELI5',
   translate: 'EN↔KO',
   bullets: 'Bullets',
@@ -47,15 +47,14 @@ export const VARIANT_LABELS: Record<VariantKind, string> = {
   note: 'Note',
 }
 
-/** Short label used on the option buttons in a card's header. */
-export const VARIANT_BUTTONS: { kind: VariantKind; label: string; title: string }[] = [
-  { kind: 'regen', label: 'Regen', title: 'Regenerate this summary from the source text' },
-  { kind: 'eli5', label: 'ELI5', title: 'Explain like I am five' },
-  { kind: 'translate', label: 'EN↔KO', title: 'Translate between English and Korean' },
-  { kind: 'bullets', label: 'Bullets', title: 'Rewrite as bullet points' },
-  { kind: 'words', label: 'Words', title: 'List and explain the difficult words' },
-  { kind: 'examples', label: 'E.g.', title: 'Give concrete examples' },
-  { kind: 'note', label: 'Note', title: 'Your own note on this card' },
+export const VARIANT_BUTTONS: { kind: VariantKind; label: string; title: string; quick: string }[] = [
+  { kind: 'regen', label: 'Summarize', title: 'Generate a fresh summary', quick: 'S' },
+  { kind: 'eli5', label: 'ELI5', title: 'Explain like I am five', quick: '5' },
+  { kind: 'translate', label: 'EN↔KO', title: 'Translate between English and Korean', quick: 'T' },
+  { kind: 'bullets', label: 'Bullets', title: 'Rewrite as bullet points', quick: 'B' },
+  { kind: 'words', label: 'Words', title: 'List and explain the difficult words', quick: 'W' },
+  { kind: 'examples', label: 'E.g.', title: 'Give concrete examples', quick: 'E' },
+  { kind: 'note', label: 'Note', title: 'Your own note on this card', quick: 'N' },
 ]
 
 /**

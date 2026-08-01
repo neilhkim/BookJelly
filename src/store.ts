@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   Book,
+  Highlight,
   NodeUiState,
   ParaType,
   ProviderId,
@@ -32,6 +33,7 @@ function defaultSettings(): Settings {
     theme: 'dark',
     view: 'miller',
     translateTo: 'Korean',
+    fontSize: 14,
   }
 }
 
@@ -49,6 +51,11 @@ interface State {
 
   expanded: Set<string>
   focus: string | null
+  contextMenu: { nodeId: string; x: number; y: number } | null
+  pinned: Set<string>
+  highlights: Record<string, Highlight[]>
+  sidebarOpen: boolean
+  sidebarTab: 'highlights' | 'notes' | 'favorites'
   /** Which flip-card face each node is showing, by index into its variant list. */
   face: Record<string, number>
 
@@ -67,6 +74,11 @@ interface State {
   setError: (s: string | null) => void
 
   setFocus: (id: string) => void
+  setContextMenu: (m: { nodeId: string; x: number; y: number } | null) => void
+  togglePin: (id: string) => void
+  addHighlight: (nodeId: string, text: string) => void
+  removeHighlight: (nodeId: string, highlightId: string) => void
+  setSidebar: (open: boolean, tab?: 'highlights' | 'notes' | 'favorites') => void
   toggleExpand: (id: string) => void
   expandNode: (id: string) => void
   applyNav: (r: { focus?: string; expanded?: Set<string> }) => void
@@ -85,6 +97,7 @@ interface State {
   classifySection: (id: string) => Promise<void>
   requestVariant: (id: string, kind: VariantKind) => Promise<void>
   pregenChapters: () => Promise<void>
+  pregenAll: () => Promise<void>
 
   updateSettings: (patch: Partial<Settings>) => void
   updateProvider: (id: ProviderId, patch: Partial<Settings['providers'][ProviderId]>) => void
@@ -96,7 +109,7 @@ let saveTimer: number | undefined
 export const useStore = create<State>((set, get) => {
   /** Debounced write-through of everything generated or authored for the open book. */
   const persist = () => {
-    const { book, variants, ui, paraTypes, classified } = get()
+    const { book, variants, ui, paraTypes, classified, highlights } = get()
     if (!book) return
     clearTimeout(saveTimer)
     saveTimer = window.setTimeout(() => {
@@ -105,6 +118,7 @@ export const useStore = create<State>((set, get) => {
         ui,
         paraTypes,
         classified: [...classified],
+        highlights,
       })
     }, 400)
   }
@@ -164,6 +178,11 @@ export const useStore = create<State>((set, get) => {
     error: null,
     expanded: new Set<string>(),
     focus: null,
+    contextMenu: null,
+    pinned: new Set<string>(),
+    highlights: {},
+    sidebarOpen: false,
+    sidebarTab: 'highlights' as const,
     face: {},
     variants: {},
     ui: {},
@@ -183,16 +202,19 @@ export const useStore = create<State>((set, get) => {
         ui: cache.ui,
         paraTypes: cache.paraTypes as Record<string, ParaType>,
         classified: new Set(cache.classified),
-        // The root is open from the start; chapters are the first thing you see.
+        highlights: cache.highlights ?? {},
         expanded: new Set([book.rootId]),
         focus: book.rootId,
+        contextMenu: null,
+        pinned: new Set<string>(),
+        sidebarOpen: false,
         face: {},
       })
       await db.saveBook(book)
     },
 
     closeBook() {
-      set({ book: null, focus: null, expanded: new Set(), variants: {}, ui: {}, face: {} })
+      set({ book: null, focus: null, expanded: new Set(), variants: {}, ui: {}, face: {}, contextMenu: null, pinned: new Set(), highlights: {}, sidebarOpen: false })
     },
 
     setLoading: (loading) => set({ loading }),
@@ -200,7 +222,38 @@ export const useStore = create<State>((set, get) => {
 
     setFocus(id) {
       set({ focus: id })
-      void get().ensureSummary(id)
+    },
+
+    setContextMenu: (contextMenu) => set({ contextMenu }),
+
+    addHighlight(nodeId, text) {
+      const id = `h-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const h: Highlight = { id, text, createdAt: Date.now() }
+      set((st) => ({ highlights: { ...st.highlights, [nodeId]: [...(st.highlights[nodeId] ?? []), h] } }))
+      persist()
+    },
+
+    removeHighlight(nodeId, highlightId) {
+      set((st) => ({
+        highlights: {
+          ...st.highlights,
+          [nodeId]: (st.highlights[nodeId] ?? []).filter((h) => h.id !== highlightId),
+        },
+      }))
+      persist()
+    },
+
+    setSidebar(open, tab) {
+      set((st) => ({ sidebarOpen: open, sidebarTab: tab ?? st.sidebarTab }))
+    },
+
+    togglePin(id) {
+      set((st) => {
+        const next = new Set(st.pinned)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return { pinned: next }
+      })
     },
 
     toggleExpand(id) {
@@ -212,8 +265,6 @@ export const useStore = create<State>((set, get) => {
       } else {
         next.add(id)
         set({ expanded: next })
-        // Opening a section is what pays for its summary + paragraph roles.
-        for (const c of book.nodes[id].children) void get().ensureSummary(c)
       }
     },
 
@@ -272,7 +323,6 @@ export const useStore = create<State>((set, get) => {
     cycleFace(id, dir) {
       const { book, variants, face } = get()
       const isLeaf = book?.nodes[id]?.kind === 'leaf'
-      // Leaves carry an implicit face 0 holding their verbatim text.
       const count = (variants[id] ?? []).length + (isLeaf ? 1 : 0)
       if (count < 2) return
       const next = ((face[id] ?? 0) + dir + count) % count
@@ -291,7 +341,6 @@ export const useStore = create<State>((set, get) => {
       persist()
     },
 
-    /** Containers need a summary before they can be read; leaves already have their text. */
     async ensureSummary(id) {
       const { book, variants } = get()
       if (!book) return
@@ -306,10 +355,6 @@ export const useStore = create<State>((set, get) => {
       await runInto(id, 'summary', SUMMARY_SYSTEM, summaryPrompt('chapter', node.title, text), 700)
     },
 
-    /**
-     * One request produces a section's summary and the rhetorical role of each of its
-     * paragraphs, so drilling into a section never costs a per-paragraph call.
-     */
     async classifySection(id: string) {
       const { book } = get()
       if (!book) return
@@ -333,7 +378,6 @@ export const useStore = create<State>((set, get) => {
         900,
       )
 
-      // The model was asked for JSON; if it drifts, keep the prose and skip the roles.
       try {
         const json = JSON.parse(raw.replace(/^```(?:json)?|```$/gm, '').trim())
         const types: ParaType[] = json.types ?? []
@@ -366,7 +410,6 @@ export const useStore = create<State>((set, get) => {
       if (!book) return
       const node = book.nodes[id]
 
-      // Variants operate on the summary for containers, on the verbatim text for leaves.
       const base =
         node.kind === 'leaf'
           ? (node.text ?? '')
@@ -376,7 +419,6 @@ export const useStore = create<State>((set, get) => {
       if (!base.trim()) return
 
       if (kind === 'regen') {
-        // Regen replaces the summary face itself rather than adding another one.
         const src = collectText(book, id)
         const isChapter = node.kind === 'chapter'
         await runInto(
@@ -392,7 +434,6 @@ export const useStore = create<State>((set, get) => {
       await runInto(id, kind, SUMMARY_SYSTEM, variantPrompt(kind, base, settings.translateTo), 1200)
     },
 
-    /** Pre-generate every chapter summary in one pass, skipping any already cached. */
     async pregenChapters() {
       const { book } = get()
       if (!book) return
@@ -407,6 +448,23 @@ export const useStore = create<State>((set, get) => {
         await get().ensureSummary(n.id)
       }
       set({ pregen: { running: false, done: chapters.length, total: chapters.length, label: '' } })
+    },
+
+    async pregenAll() {
+      const { book } = get()
+      if (!book) return
+      // All chapters and sections in document order, skipping ones that already have a summary.
+      const nodes = book.order
+        .map((id) => book.nodes[id])
+        .filter((n) => (n.kind === 'chapter' || n.kind === 'section') && !get().variants[n.id]?.some((v) => v.kind === 'summary' || v.kind === 'regen'))
+      if (!nodes.length) return
+      set({ pregen: { running: true, done: 0, total: nodes.length, label: '' } })
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i]
+        set({ pregen: { running: true, done: i, total: nodes.length, label: n.title } })
+        await get().ensureSummary(n.id)
+      }
+      set({ pregen: { running: false, done: nodes.length, total: nodes.length, label: '' } })
     },
 
     updateSettings(patch) {
