@@ -55,7 +55,7 @@ function Toolbar() {
   )
 }
 
-function Landing({ onFile }: { onFile: (f: File) => void }) {
+function Landing({ onFile, onReopen }: { onFile: (f: File) => void; onReopen: (id: string) => void }) {
   const [recent, setRecent] = useState<{ id: string; title: string; addedAt: number }[]>([])
   const input = useRef<HTMLInputElement>(null)
   const setOpen = useStore((s) => s.setSettingsOpen)
@@ -96,10 +96,13 @@ function Landing({ onFile }: { onFile: (f: File) => void }) {
 
         {recent.length ? (
           <div className="recent">
-            <div className="column-head">Previously opened — re-drop the file to reopen</div>
+            <div className="column-head">Previously opened</div>
             {recent.map((r) => (
               <div className="row" key={r.id}>
-                <span>{r.title}</span>
+                <span style={{ flex: 1 }}>{r.title}</span>
+                <button onClick={() => onReopen(r.id)} title="Reopen this book">
+                  Open
+                </button>
                 <button
                   onClick={() =>
                     void db.deleteBook(r.id).then(() => db.listBooks().then(setRecent))
@@ -129,8 +132,37 @@ export default function App() {
   const openBook = useStore((s) => s.openBook)
   const setLoading = useStore((s) => s.setLoading)
   const setError = useStore((s) => s.setError)
+  const lastPosition = useStore((s) => s.lastPosition)
+  const returnToLastPosition = useStore((s) => s.returnToLastPosition)
+  const dismissLastPosition = useStore((s) => s.dismissLastPosition)
 
   useKeys()
+
+  const onReopen = useCallback(
+    async (id: string) => {
+      setLoading('Reopening…')
+      try {
+        const stored = await db.loadBook(id)
+        if (stored) await openBook(stored)
+        else setError('Book data not found — please re-open the EPUB file.')
+      } catch (e) {
+        setError(`Could not reopen — ${(e as Error).message}`)
+      } finally {
+        setLoading(null)
+      }
+    },
+    [openBook, setLoading, setError],
+  )
+
+  // Auto-load the most recently opened book on startup
+  useEffect(() => {
+    void db.listBooks().then(async (list) => {
+      if (!list.length || useStore.getState().book) return
+      const stored = await db.loadBook(list[0].id)
+      if (stored && !useStore.getState().book) await openBook(stored)
+    })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme
@@ -171,6 +203,13 @@ export default function App() {
           <button onClick={() => setError(null)}>Dismiss</button>
         </div>
       ) : null}
+      {book && lastPosition ? (
+        <div className="banner pos-banner">
+          <span>📍 You have a saved reading position in this book.</span>
+          <button onClick={returnToLastPosition}>Return to it</button>
+          <button onClick={dismissLastPosition} style={{ marginLeft: 'auto', opacity: 0.6 }}>✕</button>
+        </div>
+      ) : null}
 
       <div className="app-body">
         {book ? (
@@ -178,7 +217,7 @@ export default function App() {
             <Miller />
           </div>
         ) : (
-          <Landing onFile={onFile} />
+          <Landing onFile={onFile} onReopen={onReopen} />
         )}
         <Sidebar />
       </div>

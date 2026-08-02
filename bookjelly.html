@@ -4,18 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BookJelly</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='jelly' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%236ea8fe'/%3E%3Cstop offset='100%25' stop-color='%23a78bfa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='3' width='20' height='26' rx='4' ry='4' fill='url(%23jelly)'/%3E%3Crect x='6' y='5' width='16' height='22' rx='2.5' ry='2.5' fill='%231b2029' opacity='.55'/%3E%3Crect x='9' y='9' width='10' height='1.5' rx='1' fill='%23e6e9ef' opacity='.8'/%3E%3Crect x='9' y='13' width='10' height='1.5' rx='1' fill='%23e6e9ef' opacity='.8'/%3E%3Crect x='9' y='17' width='7' height='1.5' rx='1' fill='%23e6e9ef' opacity='.8'/%3E%3Cellipse cx='24' cy='6' rx='5' ry='5' fill='%23f7c948' opacity='.92'/%3E%3Cellipse cx='24' cy='6' rx='3.2' ry='3.2' fill='%23ffed8a' opacity='.7'/%3E%3C/svg%3E">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
   --bg: #0f1115; --bg2: #161a21; --card: #1b2029; --line: #2b3340;
   --text: #e6e9ef; --dim: #97a1b2; --faint: #6b7688;
-  --accent: #6ea8fe; --accent-dim: #2b4a7d; --fav: #f7c948;
+  --accent: #6ea8fe; --accent-dim: #2b4a7d; --fav: #f7c948; --read: #4ade80;
   --sh: 0 4px 20px rgba(0,0,0,.5);
 }
 [data-theme=light] {
   --bg: #f6f7f9; --bg2: #eceff3; --card: #fff; --line: #d7dde6;
   --text: #17191d; --dim: #5a6472; --faint: #8a94a3;
-  --accent: #2563eb; --accent-dim: #b6cdfb; --fav: #b07800;
+  --accent: #2563eb; --accent-dim: #b6cdfb; --fav: #b07800; --read: #16a34a;
   --sh: 0 4px 14px rgba(20,30,50,.12);
 }
 html, body { height: 100%; }
@@ -168,6 +169,53 @@ select, input[type=text], input[type=password] {
 }
 .para-actions button:hover { color: var(--accent); border-color: var(--accent-dim); }
 .para-actions button.has-note { color: var(--fav); border-color: var(--fav); }
+.para-wrap.prose { cursor: pointer; }
+.para-wrap.speaking {
+  border-left: 4px solid var(--accent); padding-left: 8px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 0 6px 6px 0;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+  animation: speaking-pulse 1.8s ease-in-out infinite;
+}
+@keyframes speaking-pulse {
+  0%, 100% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  50% { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+}
+/* ── Read-by-eye state ── */
+.para-wrap.para-read {
+  opacity: .58;
+  border-left: 3px solid var(--read);
+  padding-left: 8px;
+  background: color-mix(in srgb, var(--read) 9%, transparent);
+  border-radius: 0 5px 5px 0;
+}
+.para-wrap.para-read:hover { opacity: .85; }
+.para-wrap.speaking.para-read { opacity: 1; border-left-color: var(--accent); }
+
+/* read-check button — always visible so it is discoverable */
+.read-check-btn {
+  position: absolute; top: 4px; right: 4px;
+  width: 24px; height: 24px; padding: 0;
+  font-size: 13px; border-radius: 50%;
+  border: 1px solid var(--line); color: var(--faint);
+  opacity: .4;
+  transition: opacity .15s, color .15s, background .15s, border-color .15s;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 5; cursor: pointer; background: var(--bg2);
+  line-height: 1; min-height: unset;
+}
+.para-wrap:hover .read-check-btn { opacity: .9; }
+.read-check-btn:hover { color: var(--read); border-color: var(--read); }
+.para-wrap.para-read .read-check-btn {
+  opacity: 1; color: #fff; border-color: var(--read);
+  background: var(--read);
+}
+.para-wrap.para-hl {
+  border-left: 3px solid var(--fav); padding-left: 8px;
+  background: color-mix(in srgb, var(--fav) 10%, transparent);
+  border-radius: 0 5px 5px 0;
+}
+.para-wrap.para-hl.speaking { border-left-color: var(--accent); }
 .ai-result {
   background: color-mix(in srgb, var(--accent-dim) 25%, var(--bg2));
   border-left: 3px solid var(--accent-dim); border-radius: 0 7px 7px 0;
@@ -214,6 +262,50 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 .sum-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .sum-bar button { font-size: 12px; padding: 4px 12px; color: var(--accent); border-color: var(--accent-dim); }
 
+/* ── Sidebar tabs ── */
+#sidebar-tabs {
+  display: flex; gap: 0; flex: 0 0 auto; border-bottom: 1px solid var(--line);
+}
+.sidebar-tab {
+  flex: 1; font-size: 12px; padding: 8px 6px; border-radius: 0; border: none;
+  border-bottom: 2px solid transparent; color: var(--dim); background: none;
+  cursor: pointer; white-space: nowrap;
+}
+.sidebar-tab:hover:not(:disabled) { background: var(--card); border-color: transparent; }
+.sidebar-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+#sidebar.collapsed #sidebar-tabs { display: none; }
+#favs-panel { flex: 1; overflow-y: auto; padding: 0 0 12px; }
+#favs-panel[hidden] { display: none; }
+.fav-item {
+  padding: 9px 12px; border-bottom: 1px solid var(--line);
+  font-size: 13px; cursor: pointer; line-height: 1.5;
+}
+.fav-item:hover { background: var(--card); }
+.fav-item .fav-ch {
+  font-size: 10.5px; color: var(--faint); margin-bottom: 3px;
+  text-transform: uppercase; letter-spacing: .05em;
+}
+.fav-item .fav-text {
+  color: var(--dim); display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.fav-empty { padding: 18px 14px; color: var(--faint); font-size: 12.5px; font-style: italic; }
+
+/* ── Floating para-nav ── */
+#para-nav {
+  position: fixed; bottom: 70px; right: 14px;
+  z-index: 200; display: none; flex-direction: column; gap: 7px;
+}
+.book-loaded #para-nav { display: flex; }
+#para-nav button {
+  width: 46px; height: 46px; padding: 0; border-radius: 50%;
+  font-size: 20px; line-height: 1; background: var(--card);
+  border: 1px solid var(--line); box-shadow: var(--sh);
+  display: flex; align-items: center; justify-content: center;
+  touch-action: manipulation;
+}
+#para-nav button:hover:not(:disabled) { background: var(--bg2); border-color: var(--accent-dim); }
+
 /* ── Mobile ── */
 @media (max-width: 680px) {
   #sidebar {
@@ -228,7 +320,8 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
     display: none; position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.45);
   }
   #sidebar.open ~ #overlay { display: block; }
-  #chapter-content { padding: 16px 16px 60px; }
+  /* Extra bottom padding keeps last paragraph scrollable above floating nav buttons */
+  #chapter-content { padding: 16px 16px 140px; }
   #ch-nav button { max-width: 130px; }
   #open-big { width: 100%; }
 }
@@ -251,9 +344,15 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   <div id="settings-panel" hidden></div>
 
   <div id="body">
-    <div id="sidebar">
-      <div id="sidebar-head">Contents</div>
+    <div id="sidebar" class="open">
+      <div id="sidebar-tabs">
+        <button class="sidebar-tab active" id="tab-toc">Contents</button>
+        <button class="sidebar-tab" id="tab-favs">★ Favorites</button>
+      </div>
       <ul id="toc-list"></ul>
+      <div id="favs-panel" hidden>
+        <div id="favs-list"></div>
+      </div>
     </div>
     <div id="overlay"></div>
 
@@ -283,6 +382,12 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 
 </div>
 
+<!-- Floating para-nav -->
+<div id="para-nav">
+  <button id="para-up-btn" title="Previous paragraph" disabled>↑</button>
+  <button id="para-dn-btn" title="Next paragraph" disabled>↓</button>
+</div>
+
 <!-- Floating highlight button -->
 <div id="hl-float">
   <button id="hl-add-btn">◆ Highlight</button>
@@ -299,11 +404,46 @@ try { cfg = JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) {}
 function saveCfg() { localStorage.setItem(LS, JSON.stringify(cfg)); }
 if (cfg.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
 
+// ── IndexedDB helpers ─────────────────────────────────────────────────────────
+var _idb = null;
+function openIdb() {
+  return new Promise(function (res, rej) {
+    if (_idb) { res(_idb); return; }
+    var req = indexedDB.open('bookjelly', 1);
+    req.onupgradeneeded = function (e) { e.target.result.createObjectStore('kv'); };
+    req.onsuccess = function (e) { _idb = e.target.result; res(_idb); };
+    req.onerror = function () { rej(req.error); };
+  });
+}
+function idbGet(key) {
+  return openIdb().then(function (d) {
+    return new Promise(function (res, rej) {
+      var tx = d.transaction('kv', 'readonly'), req = tx.objectStore('kv').get(key);
+      req.onsuccess = function () { res(req.result); };
+      req.onerror = function () { rej(req.error); };
+    });
+  });
+}
+function idbSet(key, val) {
+  return openIdb().then(function (d) {
+    return new Promise(function (res, rej) {
+      var tx = d.transaction('kv', 'readwrite'), req = tx.objectStore('kv').put(val, key);
+      req.onsuccess = function () { res(); };
+      req.onerror = function () { rej(req.error); };
+    });
+  });
+}
+
 // ── State ────────────────────────────────────────────────────────────────────
 var book = null;
 var chIdx = 0;
 var audioEl = null;
 var bookKey = '';
+var currentSpeakingWrap = null;
+var ttsIsPaused = false;
+var lastActiveWrap = null;
+var lastActiveCi = -1;
+var lastActiveBidx = -1;
 
 // ── Per-book storage ──────────────────────────────────────────────────────────
 function getBookData() {
@@ -314,10 +454,29 @@ function saveBookData(d) {
   if (bookKey) localStorage.setItem(bookKey, JSON.stringify(d));
 }
 
+// ── Para CSS flash ───────────────────────────────────────────────────────────
+// (added dynamically so no style tag needed)
+(function () {
+  var s = document.createElement('style');
+  s.textContent = '.para-focus-flash { outline: 2px solid var(--accent); border-radius: 5px; transition: outline .4s; }';
+  document.head.appendChild(s);
+})();
+
 // ── TTS ──────────────────────────────────────────────────────────────────────
 function stopAudio() {
   if (audioEl) { audioEl.pause(); audioEl.src = ''; audioEl = null; }
   if (window.speechSynthesis) speechSynthesis.cancel();
+  ttsIsPaused = false;
+}
+function pauseAudio() {
+  if (audioEl) audioEl.pause();
+  if (window.speechSynthesis && speechSynthesis.speaking) speechSynthesis.pause();
+  ttsIsPaused = true;
+}
+function resumeAudio() {
+  if (audioEl) audioEl.play().catch(function () {});
+  if (window.speechSynthesis && speechSynthesis.paused) speechSynthesis.resume();
+  ttsIsPaused = false;
 }
 function playBlob(blob) {
   return new Promise(function (res) {
@@ -332,20 +491,51 @@ function playB64(b64) {
   for (var i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
   return playBlob(new Blob([arr], { type: 'audio/mpeg' }));
 }
+function speakWrap(wrap, textEl) {
+  if (currentSpeakingWrap === wrap) {
+    stopAudio(); wrap.classList.remove('speaking', 'paused'); currentSpeakingWrap = null; return;
+  }
+  if (currentSpeakingWrap) { currentSpeakingWrap.classList.remove('speaking', 'paused'); currentSpeakingWrap = null; }
+  stopAudio();
+  wrap.classList.add('speaking'); currentSpeakingWrap = wrap;
+  ttsSpeak((textEl || wrap).textContent)
+    .then(function () {
+      wrap.classList.remove('speaking', 'paused');
+      if (currentSpeakingWrap === wrap) currentSpeakingWrap = null;
+      ttsIsPaused = false;
+    })
+    .catch(function () {
+      wrap.classList.remove('speaking', 'paused');
+      if (currentSpeakingWrap === wrap) currentSpeakingWrap = null;
+      ttsIsPaused = false;
+    });
+}
+
 async function ttsSpeak(text) {
   stopAudio();
   if (!text.trim()) return;
   var rate = parseFloat(cfg.ttsRate) || 1;
   var p = cfg.ttsProvider || 'browser';
   if (p === 'browser') {
-    var u = new SpeechSynthesisUtterance(text);
-    u.rate = rate; speechSynthesis.speak(u); return;
+    return new Promise(function (res) {
+      var u = new SpeechSynthesisUtterance(text);
+      u.rate = rate;
+      // Chrome silently stops long utterances after ~15s unless nudged.
+      var keepAlive = setInterval(function () {
+        if (!speechSynthesis.speaking) { clearInterval(keepAlive); return; }
+        if (!ttsIsPaused) { speechSynthesis.pause(); speechSynthesis.resume(); }
+      }, 10000);
+      var done = function () { clearInterval(keepAlive); res(); };
+      u.onend = done;
+      u.onerror = done;
+      speechSynthesis.speak(u);
+    });
   }
   if (p === 'openai') {
     var r = await fetch('https://api.openai.com/v1/audio/speech', {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + cfg.openaiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'tts-1', input: text.slice(0, 4096), voice: cfg.openaiVoice || 'nova', speed: rate })
+      body: JSON.stringify({ model: cfg.openaiModel || 'tts-1', input: text.slice(0, 4096), voice: cfg.openaiVoice || 'nova', speed: rate })
     });
     if (!r.ok) throw new Error('OpenAI TTS ' + r.status);
     await playBlob(await r.blob()); return;
@@ -364,6 +554,17 @@ async function ttsSpeak(text) {
     await playBlob(await r2.blob()); return;
   }
   if (p === 'gemini') {
+    if ((cfg.geminiApi || 'cloud') === 'native') {
+      var rn = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=' + cfg.geminiKey, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: text.slice(0, 5000) }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.geminiVoice || 'Kore' } } } } })
+      });
+      if (!rn.ok) { console.error('Gemini TTS', rn.status, await rn.text()); return; }
+      var dn = await rn.json();
+      var b64 = dn.candidates && dn.candidates[0] && dn.candidates[0].content && dn.candidates[0].content.parts && dn.candidates[0].content.parts[0] && dn.candidates[0].content.parts[0].inlineData && dn.candidates[0].content.parts[0].inlineData.data;
+      if (b64) { var bytes=atob(b64),arr=new Uint8Array(bytes.length); for(var i=0;i<bytes.length;i++) arr[i]=bytes.charCodeAt(i); await playBlob(new Blob([arr],{type:'audio/mpeg'})); }
+      return;
+    }
     var r3 = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize?key=' + cfg.geminiKey, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ input: { text: text.slice(0, 5000) }, voice: { languageCode: 'en-US', name: cfg.geminiVoice || 'en-US-Wavenet-D' }, audioConfig: { audioEncoding: 'MP3', speakingRate: rate } })
@@ -557,6 +758,31 @@ document.getElementById('chapter-content').addEventListener('scroll', function (
   }, 1500);
 }, { passive: true });
 
+// ── Read state ────────────────────────────────────────────────────────────────
+function markRead(ci, bidx, wrap) {
+  var d = getBookData();
+  if (!d.read) d.read = {};
+  if (!d.read[ci]) d.read[ci] = [];
+  if (d.read[ci].indexOf(bidx) === -1) d.read[ci].push(bidx);
+  saveBookData(d);
+  wrap.classList.add('para-read');
+}
+function unmarkRead(ci, bidx, wrap) {
+  var d = getBookData();
+  if (!d.read || !d.read[ci]) return;
+  var idx = d.read[ci].indexOf(bidx);
+  if (idx !== -1) { d.read[ci].splice(idx, 1); saveBookData(d); }
+  wrap.classList.remove('para-read');
+}
+function applyRead(inner, ci) {
+  var d = getBookData();
+  var arr = (d.read || {})[ci] || [];
+  arr.forEach(function (bidx) {
+    var w = inner.querySelector('[data-bidx="' + bidx + '"]');
+    if (w) w.classList.add('para-read');
+  });
+}
+
 // ── Highlights ────────────────────────────────────────────────────────────────
 function markText(container, searchText) {
   if (!searchText) return;
@@ -636,6 +862,39 @@ function attachNote(wrap, ci, bidx, noteBtn) {
   };
 }
 
+// ── Para highlights (whole paragraph) ────────────────────────────────────────
+function toggleParaHighlight(ci, bidx, wrap) {
+  var d = getBookData();
+  if (!d.paraHl) d.paraHl = {};
+  if (!d.paraHl[ci]) d.paraHl[ci] = [];
+  var arr = d.paraHl[ci];
+  var idx = arr.indexOf(bidx);
+  if (idx !== -1) {
+    arr.splice(idx, 1);
+    wrap.classList.remove('para-hl');
+    if (d.paraHlText && d.paraHlText[ci]) delete d.paraHlText[ci][bidx];
+  } else {
+    arr.push(bidx);
+    wrap.classList.add('para-hl');
+    var p = wrap.querySelector('p, blockquote');
+    if (p) {
+      if (!d.paraHlText) d.paraHlText = {};
+      if (!d.paraHlText[ci]) d.paraHlText[ci] = {};
+      d.paraHlText[ci][bidx] = p.textContent.trim().slice(0, 300);
+    }
+  }
+  saveBookData(d);
+}
+
+function applyParaHighlights(inner, ci) {
+  var d = getBookData();
+  var arr = (d.paraHl || {})[ci] || [];
+  arr.forEach(function (bidx) {
+    var w = inner.querySelector('[data-bidx="' + bidx + '"]');
+    if (w) w.classList.add('para-hl');
+  });
+}
+
 // ── Render book ───────────────────────────────────────────────────────────────
 function renderBook(b) {
   book = b;
@@ -656,12 +915,16 @@ function renderBook(b) {
   });
   document.getElementById('drop-screen').style.display = 'none';
   document.getElementById('reader').style.display = 'flex';
+  document.body.classList.add('book-loaded');
   goChapter(0);
 }
 
 // ── Render chapter ────────────────────────────────────────────────────────────
 function goChapter(i, skipScrollReset) {
   stopAudio();
+  if (currentSpeakingWrap) { currentSpeakingWrap.classList.remove('speaking', 'paused'); currentSpeakingWrap = null; }
+  lastActiveWrap = null; lastActiveCi = -1; lastActiveBidx = -1;
+  updateParaNav();
   chIdx = i;
   var ch = book.chapters[i];
   document.querySelectorAll('#toc-list a').forEach(function (a, ai) { a.classList.toggle('active', ai === i); });
@@ -701,25 +964,84 @@ function goChapter(i, skipScrollReset) {
       if (!blk.textContent.trim() && blk.tagName.toLowerCase() !== 'img' && blk.tagName.toLowerCase() !== 'figure') return;
       var tag = blk.tagName.toLowerCase();
       var wrap = document.createElement('div');
-      wrap.className = 'para-wrap';
       var currentBidx = bidx++;
+      wrap.dataset.bidx = currentBidx;
+      wrap.className = 'para-wrap';
       wrap.appendChild(blk.cloneNode(true));
 
       if (tag === 'p' || tag === 'blockquote') {
+        wrap.classList.add('prose');
+
+        // ── Click / tap → TTS ──────────────────────────────────────────────
+        var pStart = { x: 0, y: 0 };
+        var lpTimer = null;
+        var longPressed = false;
+
+        (function (capturedBlk, capturedWrap, capturedBidx) {
+          capturedWrap.addEventListener('pointerdown', function (e) {
+            pStart = { x: e.clientX, y: e.clientY };
+            longPressed = false;
+            if (e.pointerType === 'touch') {
+              lpTimer = setTimeout(function () {
+                longPressed = true;
+                toggleParaHighlight(i, capturedBidx, capturedWrap);
+                if (navigator.vibrate) navigator.vibrate(40);
+              }, 600);
+            }
+          });
+          capturedWrap.addEventListener('pointermove', function (e) {
+            if (Math.abs(e.clientX - pStart.x) > 8 || Math.abs(e.clientY - pStart.y) > 8) clearTimeout(lpTimer);
+          });
+          capturedWrap.addEventListener('pointercancel', function () { clearTimeout(lpTimer); });
+          capturedWrap.addEventListener('pointerup', function (e) {
+            clearTimeout(lpTimer);
+            if (longPressed) return;
+            if (Math.abs(e.clientX - pStart.x) > 5 || Math.abs(e.clientY - pStart.y) > 5) return;
+            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.ai-result') || e.target.closest('mark') || e.target.closest('.read-check-btn')) return;
+            var sel = window.getSelection();
+            if (sel && sel.toString().trim().length > 1) return;
+
+            if (currentSpeakingWrap === capturedWrap) {
+              // Same paragraph: stop TTS and restore visual — no other function
+              stopAudio();
+              capturedWrap.classList.remove('speaking', 'paused');
+              currentSpeakingWrap = null;
+              return;
+            }
+
+            // Different paragraph — stop current, start new
+            if (currentSpeakingWrap) {
+              currentSpeakingWrap.classList.remove('speaking', 'paused');
+              currentSpeakingWrap = null;
+            }
+            stopAudio();
+
+            // Track last active paragraph for Enter shortcut
+            lastActiveWrap = capturedWrap;
+            lastActiveCi = i;
+            lastActiveBidx = capturedBidx;
+            updateParaNav();
+
+            // Start TTS (read state managed separately via ✓ button)
+            capturedWrap.classList.add('speaking');
+            currentSpeakingWrap = capturedWrap;
+            ttsSpeak(capturedBlk.textContent)
+              .then(function () {
+                capturedWrap.classList.remove('speaking', 'paused');
+                if (currentSpeakingWrap === capturedWrap) currentSpeakingWrap = null;
+                ttsIsPaused = false;
+              })
+              .catch(function () {
+                capturedWrap.classList.remove('speaking', 'paused');
+                if (currentSpeakingWrap === capturedWrap) currentSpeakingWrap = null;
+                ttsIsPaused = false;
+              });
+          });
+        })(blk, wrap, currentBidx);
+
+        // ── Hover actions ──────────────────────────────────────────────────
         var actions = document.createElement('div');
         actions.className = 'para-actions';
-
-        var ttsBtn = document.createElement('button');
-        ttsBtn.textContent = '🔊 Read';
-        (function (b2, btn) {
-          btn.onclick = function () {
-            if (btn.textContent.indexOf('Stop') !== -1) { stopAudio(); btn.textContent = '🔊 Read'; return; }
-            btn.textContent = '⏹ Stop';
-            ttsSpeak(b2.textContent)
-              .then(function () { btn.textContent = '🔊 Read'; })
-              .catch(function (e) { alert(e.message); btn.textContent = '🔊 Read'; });
-          };
-        })(blk, ttsBtn);
 
         var aiBtn = document.createElement('button');
         aiBtn.textContent = '✦ Explain';
@@ -732,21 +1054,72 @@ function goChapter(i, skipScrollReset) {
           };
         })(blk, wrap);
 
+        var sumUntilBtn = document.createElement('button');
+        sumUntilBtn.textContent = '✦ Sum. until here';
+        (function (capturedBidx, w) {
+          sumUntilBtn.onclick = function () {
+            var existing = w.querySelector('.sum-until-result');
+            if (existing) { existing.remove(); return; }
+            var slot = document.createElement('div');
+            slot.className = 'ai-result sum-until-result';
+            w.appendChild(slot);
+            // Collect all paragraphs in this chapter up to and including this one
+            var allWraps = document.querySelectorAll('#content-inner .para-wrap');
+            var texts = [];
+            for (var wi = 0; wi < allWraps.length; wi++) {
+              var aw = allWraps[wi];
+              var p = aw.querySelector('p, blockquote');
+              if (p && p.textContent.trim()) texts.push(p.textContent.trim());
+              if (parseInt(aw.dataset.bidx, 10) === capturedBidx) break;
+            }
+            var combined = texts.join('\n\n');
+            // Determine chapter title for prompt
+            var chTitle = (book && book.chapters[chIdx] && book.chapters[chIdx].title) || 'this chapter';
+            var llmText = 'Summarize the following excerpt from the chapter titled "' + chTitle +
+              '" in 80–150 words. This covers only what has been read so far.\n\n' +
+              '--- BEGIN EXCERPT ---\n' + combined.slice(0, 8000) + '\n--- END EXCERPT ---';
+            llmSummarize(llmText, slot).catch(function () {});
+          };
+        })(currentBidx, wrap);
+
         var noteBtn = document.createElement('button');
         noteBtn.textContent = '📝 Note';
 
-        actions.appendChild(ttsBtn);
         actions.appendChild(aiBtn);
+        actions.appendChild(sumUntilBtn);
         actions.appendChild(noteBtn);
         wrap.appendChild(actions);
 
         attachNote(wrap, i, currentBidx, noteBtn);
+
+        // ── Eye-read check button ─────────────────────────────────────────
+        var readBtn = document.createElement('button');
+        readBtn.className = 'read-check-btn';
+        readBtn.title = 'Mark as read by eye (Enter)';
+        readBtn.textContent = '✓';
+        (function (capturedReadBtn, capturedWrap2, capturedCi, capturedBidx2) {
+          capturedReadBtn.onclick = function (e) {
+            e.stopPropagation();
+            lastActiveWrap = capturedWrap2;
+            lastActiveCi = capturedCi;
+            lastActiveBidx = capturedBidx2;
+            updateParaNav();
+            if (capturedWrap2.classList.contains('para-read')) {
+              unmarkRead(capturedCi, capturedBidx2, capturedWrap2);
+            } else {
+              markRead(capturedCi, capturedBidx2, capturedWrap2);
+            }
+          };
+        })(readBtn, wrap, i, currentBidx);
+        wrap.appendChild(readBtn);
       }
       inner.appendChild(wrap);
     });
   }
 
   applyHighlights(inner, i);
+  applyParaHighlights(inner, i);
+  applyRead(inner, i);
   if (!skipScrollReset) document.getElementById('chapter-content').scrollTop = 0;
   buildNav();
 }
@@ -772,6 +1145,90 @@ function buildNav() {
     nxt.onclick = function () { goChapter(chIdx + 1); };
     nav.appendChild(nxt);
   } else { nav.appendChild(document.createElement('span')); }
+}
+
+// ── Favorites list ────────────────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s).replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c;
+  });
+}
+
+function buildFavsList() {
+  var list = document.getElementById('favs-list');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!book) return;
+  var d = getBookData();
+  var paraHl = d.paraHl || {};
+  var paraHlText = d.paraHlText || {};
+  var items = [];
+  Object.keys(paraHl).forEach(function (ciStr) {
+    var ci = parseInt(ciStr, 10);
+    var bidxArr = paraHl[ciStr] || [];
+    bidxArr.forEach(function (bidx) {
+      items.push({ ci: ci, bidx: bidx, text: (paraHlText[ciStr] || {})[bidx] || '' });
+    });
+  });
+  if (!items.length) {
+    list.innerHTML = '<div class="fav-empty">No favorites yet.<br>Long-press any paragraph to mark it.</div>';
+    return;
+  }
+  items.forEach(function (it) {
+    var ch = book.chapters[it.ci];
+    var chTitle = (ch && ch.title) || ('Chapter ' + (it.ci + 1));
+    var div = document.createElement('div');
+    div.className = 'fav-item';
+    div.innerHTML = '<div class="fav-ch">' + escHtml(chTitle) + '</div>'
+      + (it.text ? '<div class="fav-text">' + escHtml(it.text) + '</div>' : '');
+    div.onclick = function () {
+      goChapter(it.ci);
+      if (window.innerWidth <= 680) closeSidebar();
+      setTimeout(function () {
+        var w = document.querySelector('#content-inner [data-bidx="' + it.bidx + '"]');
+        if (w) w.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+    };
+    list.appendChild(div);
+  });
+}
+
+// ── Para-nav ──────────────────────────────────────────────────────────────────
+function updateParaNav() {
+  var upBtn = document.getElementById('para-up-btn');
+  var dnBtn = document.getElementById('para-dn-btn');
+  if (!upBtn || !dnBtn) return;
+  var wraps = document.querySelectorAll('#content-inner .para-wrap');
+  if (!wraps.length) { upBtn.disabled = true; dnBtn.disabled = true; return; }
+  if (!lastActiveWrap) { upBtn.disabled = true; dnBtn.disabled = false; return; }
+  var arr = Array.prototype.slice.call(wraps);
+  var idx = arr.indexOf(lastActiveWrap);
+  if (idx === -1) { upBtn.disabled = true; dnBtn.disabled = false; return; }
+  upBtn.disabled = (idx === 0);
+  dnBtn.disabled = (idx === arr.length - 1);
+}
+
+function paraNavGo(dir) {
+  var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
+  var arr = Array.prototype.slice.call(wraps);
+  if (!arr.length) return;
+  var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
+  var next = (idx === -1 && dir === 1) ? 0 : idx + dir;
+  if (next < 0 || next >= arr.length) return;
+  var target = arr[next];
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  lastActiveWrap = target;
+  lastActiveCi = chIdx;
+  lastActiveBidx = parseInt(target.dataset.bidx, 10);
+  updateParaNav();
+  var mode = cfg.paraNavMode || 'focus';
+  if (mode === 'tts') {
+    var textEl = target.querySelector('p, blockquote');
+    speakWrap(target, textEl);
+  } else {
+    target.classList.add('para-focus-flash');
+    setTimeout(function () { target.classList.remove('para-focus-flash'); }, 700);
+  }
 }
 
 // ── Floating highlight button ─────────────────────────────────────────────────
@@ -838,32 +1295,106 @@ function buildSettings() {
   function h(t) { var el = document.createElement('h3'); el.textContent = t; panel.appendChild(el); }
 
   h('LLM');
-  row('Provider', sel('llmProvider', [['openai','OpenAI'],['anthropic','Anthropic'],['custom','Custom']], 'openai'));
-  row('API Key', inp('llmKey', 'sk-…', 'password'));
-  row('Model', inp('llmModel', 'gpt-4o-mini / claude-haiku-4-5-20251001'));
+  row('Provider', sel('llmProvider', [['openai','OpenAI'],['anthropic','Anthropic'],['gemini','Google Gemini'],['deepseek','DeepSeek'],['custom','Custom']], 'openai'));
+  row('API Key', inp('llmKey', 'sk-… / sk-ant-… / AIza…', 'password'));
+  // model datalist so user can pick or type freely
+  (function(){
+    var wrap = document.createElement('div'); wrap.style.display='contents';
+    var input = document.createElement('input');
+    input.value = cfg.llmModel || '';
+    input.placeholder = 'gpt-4.1-mini';
+    input.setAttribute('list','llm-models-list');
+    input.style.cssText = 'flex:1;background:var(--bg2);border:1px solid var(--border);color:var(--fg);padding:4px 6px;border-radius:4px;font-size:13px';
+    input.oninput = function(){ cfg.llmModel = input.value; saveCfg(); };
+    var dl = document.createElement('datalist'); dl.id = 'llm-models-list';
+    [
+      'gpt-4.1','gpt-4.1-mini','gpt-4.1-nano','gpt-4o','gpt-4o-mini','o3','o4-mini',
+      'claude-opus-4-5','claude-sonnet-4-5','claude-haiku-4-5',
+      'claude-3-5-sonnet-20241022','claude-3-5-haiku-20241022',
+      'gemini-2.5-pro','gemini-2.5-flash','gemini-2.0-flash','gemini-2.0-flash-lite',
+      'deepseek-chat','deepseek-reasoner',
+    ].forEach(function(m){ var o=document.createElement('option'); o.value=m; dl.appendChild(o); });
+    wrap.appendChild(input); wrap.appendChild(dl);
+    var d = document.createElement('div'); d.className='row';
+    var l = document.createElement('label'); l.textContent='Model';
+    d.appendChild(l); d.appendChild(wrap); panel.appendChild(d);
+  })();
   row('Base URL', inp('llmBase', 'https://api.openai.com/v1/chat/completions'), 'cfg-llm-base');
   h('Text-to-Speech');
-  row('Provider', sel('ttsProvider', [['browser','Browser (free)'],['openai','OpenAI TTS'],['azure','Azure'],['gemini','Google TTS']], 'browser'));
+  row('Provider', sel('ttsProvider', [['browser','Browser (free)'],['openai','OpenAI TTS'],['azure','Azure'],['gemini','Google TTS (Cloud / Gemini)']], 'browser'));
   row('OpenAI Key', inp('openaiKey', 'sk-…', 'password'), 'cfg-oai-key');
-  row('Voice', sel('openaiVoice', [['nova','nova'],['alloy','alloy'],['echo','echo'],['fable','fable'],['onyx','onyx'],['shimmer','shimmer']], 'nova'), 'cfg-oai-voice');
+  row('Model', sel('openaiModel', [['tts-1','tts-1 (fast)'],['tts-1-hd','tts-1-hd (quality)'],['gpt-4o-mini-tts','gpt-4o-mini-tts (latest)']], 'tts-1'), 'cfg-oai-model');
+  row('Voice', sel('openaiVoice', [['nova','nova'],['alloy','alloy'],['ash','ash'],['ballad','ballad'],['coral','coral'],['echo','echo'],['fable','fable'],['onyx','onyx'],['sage','sage'],['shimmer','shimmer'],['verse','verse']], 'nova'), 'cfg-oai-voice');
   row('Azure Key', inp('azureKey', '', 'password'), 'cfg-az-key');
   row('Region', inp('azureRegion', 'eastus'), 'cfg-az-reg');
-  row('Voice', inp('azureVoice', 'en-US-JennyNeural'), 'cfg-az-voice');
+  (function(){
+    var d = document.createElement('div'); d.className='row'; d.id='cfg-az-voice';
+    var l = document.createElement('label'); l.textContent='Voice';
+    var input = document.createElement('input');
+    input.value = cfg.azureVoice || '';
+    input.placeholder = 'en-US-JennyNeural';
+    input.setAttribute('list','az-voices-list');
+    input.style.cssText = 'flex:1;background:var(--bg2);border:1px solid var(--border);color:var(--fg);padding:4px 6px;border-radius:4px;font-size:13px';
+    input.oninput = function(){ cfg.azureVoice = input.value; saveCfg(); };
+    var dl = document.createElement('datalist'); dl.id = 'az-voices-list';
+    ['en-US-JennyNeural','en-US-AriaNeural','en-US-GuyNeural','en-US-DavisNeural',
+     'en-US-NancyNeural','en-US-AmberNeural','en-US-AndrewNeural','en-US-BrianNeural',
+     'en-US-EmmaNeural','en-GB-SoniaNeural','en-GB-RyanNeural',
+     'en-AU-NatashaNeural','en-AU-WilliamNeural','en-CA-ClaraNeural',
+    ].forEach(function(v){ var o=document.createElement('option'); o.value=v; dl.appendChild(o); });
+    d.appendChild(l); d.appendChild(input); d.appendChild(dl); panel.appendChild(d);
+  })();
   row('Google Key', inp('geminiKey', 'AIza…', 'password'), 'cfg-gm-key');
-  row('Voice', inp('geminiVoice', 'en-US-Wavenet-D'), 'cfg-gm-voice');
+  row('API', sel('geminiApi', [['cloud','Google Cloud TTS (Wavenet/Neural2)'],['native','Gemini 2.5 Flash TTS']], 'cloud'), 'cfg-gm-api');
+  (function(){
+    var d = document.createElement('div'); d.className='row'; d.id='cfg-gm-voice';
+    var l = document.createElement('label'); l.textContent='Voice';
+    // native voice select
+    var selEl = document.createElement('select');
+    selEl.id = 'cfg-gm-voice-sel';
+    selEl.style.cssText = 'flex:1;background:var(--bg2);border:1px solid var(--border);color:var(--fg);padding:4px 6px;border-radius:4px;font-size:13px';
+    ['Aoede','Charon','Fenrir','Kore','Puck','Schedar','Zephyr',
+     'Callirrhoe','Despina','Erinome','Gacrux','Laomedeia','Sulafat','Umbriel',
+    ].forEach(function(v){ var o=document.createElement('option'); o.value=v; o.textContent=v; selEl.appendChild(o); });
+    selEl.value = cfg.geminiVoice || 'Kore';
+    selEl.onchange = function(){ cfg.geminiVoice = selEl.value; saveCfg(); };
+    // cloud voice text input
+    var cloudInp = document.createElement('input');
+    cloudInp.id = 'cfg-gm-voice-inp';
+    cloudInp.value = cfg.geminiVoice || '';
+    cloudInp.placeholder = 'en-US-Wavenet-D';
+    cloudInp.setAttribute('list','gcloud-voices-list');
+    cloudInp.style.cssText = selEl.style.cssText;
+    cloudInp.oninput = function(){ cfg.geminiVoice = cloudInp.value; saveCfg(); };
+    var dl = document.createElement('datalist'); dl.id = 'gcloud-voices-list';
+    ['en-US-Wavenet-A','en-US-Wavenet-B','en-US-Wavenet-C','en-US-Wavenet-D',
+     'en-US-Neural2-A','en-US-Neural2-C','en-US-Neural2-D','en-US-Neural2-F',
+     'en-US-Studio-O','en-US-Studio-Q',
+     'en-GB-Wavenet-A','en-GB-Wavenet-B','en-GB-Neural2-A','en-GB-Neural2-B',
+    ].forEach(function(v){ var o=document.createElement('option'); o.value=v; dl.appendChild(o); });
+    d.appendChild(l); d.appendChild(selEl); d.appendChild(cloudInp); d.appendChild(dl); panel.appendChild(d);
+  })();
   h('Display');
-  sliderRow('Font size', 'fontSize', 13, 22, 1, 15, 'px', function (v) { document.getElementById('content-inner').style.fontSize = v + 'px'; });
+  sliderRow('Font size', 'fontSize', 13, 56, 1, 15, 'px', function (v) { document.getElementById('content-inner').style.fontSize = v + 'px'; });
   sliderRow('TTS speed', 'ttsRate', 0.5, 2.5, 0.1, 1, '×', null);
+  h('Navigation');
+  row('↑/↓ button action', sel('paraNavMode', [['focus', 'Focus (jump & highlight)'], ['tts', 'TTS (read aloud)']], 'focus'));
 
   if (cfg.fontSize) document.getElementById('content-inner').style.fontSize = cfg.fontSize + 'px';
 
   function updateViz() {
     var tp = cfg.ttsProvider || 'browser', lp = cfg.llmProvider || 'openai';
+    var gmApi = cfg.geminiApi || 'cloud';
     function show(id, vis) { var el = document.getElementById(id); if (el) el.style.display = vis ? '' : 'none'; }
     show('cfg-llm-base', lp === 'custom');
-    show('cfg-oai-key', tp === 'openai'); show('cfg-oai-voice', tp === 'openai');
+    show('cfg-oai-key', tp === 'openai'); show('cfg-oai-model', tp === 'openai'); show('cfg-oai-voice', tp === 'openai');
     show('cfg-az-key', tp === 'azure'); show('cfg-az-reg', tp === 'azure'); show('cfg-az-voice', tp === 'azure');
-    show('cfg-gm-key', tp === 'gemini'); show('cfg-gm-voice', tp === 'gemini');
+    show('cfg-gm-key', tp === 'gemini'); show('cfg-gm-api', tp === 'gemini'); show('cfg-gm-voice', tp === 'gemini');
+    // toggle native select vs cloud text input inside the gemini voice row
+    var selEl = document.getElementById('cfg-gm-voice-sel');
+    var inpEl = document.getElementById('cfg-gm-voice-inp');
+    if (selEl) selEl.style.display = (tp === 'gemini' && gmApi === 'native') ? '' : 'none';
+    if (inpEl) inpEl.style.display = (tp === 'gemini' && gmApi === 'cloud') ? '' : 'none';
   }
   window._updateCfgViz = updateViz;
   updateViz();
@@ -874,6 +1405,7 @@ async function loadFile(file) {
   document.getElementById('book-title-bar').textContent = 'Loading…';
   try {
     var buf = await file.arrayBuffer();
+    idbSet('lastEpub', { name: file.name, buf: buf }).catch(function () {});
     renderBook(await parseEpub(buf));
   } catch (e) {
     document.getElementById('book-title-bar').textContent = '';
@@ -899,10 +1431,22 @@ cc.addEventListener('touchend', function (e) {
 document.addEventListener('DOMContentLoaded', function () {
   buildSettings();
 
+  var sidebarEl = document.getElementById('sidebar');
+  // Sidebar is open by default; only restore a collapsed state the user chose.
+  if (cfg.sidebarClosed) {
+    sidebarEl.classList.remove('open');
+    sidebarEl.classList.add('collapsed');
+  }
   document.getElementById('menu-btn').onclick = function () {
-    var sb = document.getElementById('sidebar');
-    if (window.innerWidth <= 680) sb.classList.toggle('open');
-    else sb.classList.toggle('collapsed');
+    if (window.innerWidth <= 680) {
+      sidebarEl.classList.remove('collapsed');
+      sidebarEl.classList.toggle('open');
+      cfg.sidebarClosed = !sidebarEl.classList.contains('open');
+    } else {
+      sidebarEl.classList.toggle('collapsed');
+      cfg.sidebarClosed = sidebarEl.classList.contains('collapsed');
+    }
+    saveCfg();
   };
 
   document.getElementById('cfg-btn').onclick = function () {
@@ -924,8 +1468,16 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('bm-banner').classList.remove('show');
   };
 
+  // Auto-reload last epub
+  idbGet('lastEpub').then(function (last) {
+    if (!last || !last.buf || book) return;
+    document.getElementById('book-title-bar').textContent = 'Reopening "' + last.name + '"…';
+    parseEpub(last.buf).then(function (b) { renderBook(b); }).catch(function () {
+      document.getElementById('book-title-bar').textContent = '';
+    });
+  }).catch(function () {});
+
   function openPicker() { document.getElementById('file-in').click(); }
-  document.getElementById('open-btn').onclick = openPicker;
   document.getElementById('open-big').onclick = openPicker;
   document.getElementById('file-in').onchange = function (e) { var f = e.target.files[0]; if (f) loadFile(f); };
 
@@ -938,6 +1490,71 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   document.getElementById('overlay').onclick = closeSidebar;
+
+  // ── Para-nav buttons ──
+  document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
+  document.getElementById('para-dn-btn').onclick = function () { paraNavGo(1); };
+
+  // ── Sidebar tabs ──
+  document.getElementById('tab-toc').onclick = function () {
+    document.getElementById('tab-toc').classList.add('active');
+    document.getElementById('tab-favs').classList.remove('active');
+    document.getElementById('toc-list').hidden = false;
+    document.getElementById('favs-panel').hidden = true;
+  };
+  document.getElementById('tab-favs').onclick = function () {
+    document.getElementById('tab-favs').classList.add('active');
+    document.getElementById('tab-toc').classList.remove('active');
+    document.getElementById('favs-panel').hidden = false;
+    document.getElementById('toc-list').hidden = true;
+    buildFavsList();
+  };
+
+  // ── Global keyboard shortcuts ─────────────────────────────────────────────
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    // Space — stop TTS and restore visual
+    if (e.key === ' ') {
+      if (currentSpeakingWrap) {
+        e.preventDefault();
+        stopAudio();
+        currentSpeakingWrap.classList.remove('speaking', 'paused');
+        currentSpeakingWrap = null;
+      }
+      return;
+    }
+
+    // Enter — toggle eye-read on last active paragraph
+    if (e.key === 'Enter' && lastActiveWrap) {
+      e.preventDefault();
+      if (lastActiveWrap.classList.contains('para-read')) {
+        unmarkRead(lastActiveCi, lastActiveBidx, lastActiveWrap);
+      } else {
+        markRead(lastActiveCi, lastActiveBidx, lastActiveWrap);
+      }
+      return;
+    }
+
+    // Alt+PageUp/Down — navigate chapters
+    if (e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+      if (!book) return;
+      e.preventDefault();
+      if (e.key === 'PageUp' && chIdx > 0) goChapter(chIdx - 1);
+      if (e.key === 'PageDown' && chIdx < book.chapters.length - 1) goChapter(chIdx + 1);
+      return;
+    }
+
+    // Arrow keys — scroll chapter content
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      var cc2 = document.getElementById('chapter-content');
+      if (cc2) {
+        e.preventDefault();
+        cc2.scrollBy({ top: e.key === 'ArrowDown' ? 80 : -80, behavior: 'smooth' });
+      }
+    }
+  });
 });
 })();
 </script>

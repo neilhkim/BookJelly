@@ -69,11 +69,15 @@ export type TtsProvider = 'browser' | 'openai' | 'azure' | 'gemini'
 export interface TtsConfig {
   provider: TtsProvider
   openaiKey: string
+  openaiModel: string
   openaiVoice: string
   azureKey: string
   azureRegion: string
   azureVoice: string
   geminiKey: string
+  // 'cloud' = Google Cloud TTS (texttospeech.googleapis.com, Wavenet/Neural2 voices)
+  // 'native' = Gemini API TTS (gemini-2.5-flash-preview-tts, Aoede/Kore/Puck voices)
+  geminiApi: 'cloud' | 'native'
   geminiVoice: string
   rate: number
 }
@@ -86,10 +90,12 @@ export interface Settings {
   translateTo: string
   fontSize: number
   tts: TtsConfig
+  paraNavMode: 'focus' | 'tts'
 }
 
 export interface NodeUiState {
   favorite?: boolean
+  read?: boolean
   pos?: { x: number; y: number }
 }
 

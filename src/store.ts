@@ -18,7 +18,7 @@ import {
 } from './llm/prompts'
 import { collectText } from './epub/parse'
 import * as db from './db'
-import { collapseBelow, descendantIds } from './nav'
+import { collapseBelow, descendantIds, expandPathTo } from './nav'
 
 function defaultSettings(): Settings {
   const providers = Object.fromEntries(
@@ -34,11 +34,12 @@ function defaultSettings(): Settings {
     view: 'miller',
     translateTo: 'Korean',
     fontSize: 14,
+    paraNavMode: 'focus' as const,
     tts: {
       provider: 'browser',
-      openaiKey: '', openaiVoice: 'nova',
+      openaiKey: '', openaiModel: 'tts-1', openaiVoice: 'nova',
       azureKey: '', azureRegion: 'eastus', azureVoice: 'en-US-JennyNeural',
-      geminiKey: '', geminiVoice: 'en-US-Wavenet-D',
+      geminiKey: '', geminiApi: 'cloud' as const, geminiVoice: 'en-US-Wavenet-D',
       rate: 1,
     },
   }
@@ -67,6 +68,7 @@ interface State {
   face: Record<string, number>
 
   variants: Record<string, Variant[]>
+  untilHere: Record<string, { text: string; pending?: boolean; error?: string }>
   ui: Record<string, NodeUiState>
   paraTypes: Record<string, ParaType>
   classified: Set<string>
@@ -81,10 +83,14 @@ interface State {
   setError: (s: string | null) => void
 
   speaking: string | null
+  lastPosition: string | null
 
   setFocus: (id: string) => void
   setContextMenu: (m: { nodeId: string; x: number; y: number } | null) => void
   setSpeaking: (id: string | null) => void
+  returnToLastPosition: () => void
+  dismissLastPosition: () => void
+  summarizeUntilHere: (leafId: string) => Promise<string>
   togglePin: (id: string) => void
   addHighlight: (nodeId: string, text: string) => void
   removeHighlight: (nodeId: string, highlightId: string) => void
@@ -96,6 +102,7 @@ interface State {
   expandAllTo: (level: number) => void
 
   toggleFavorite: (id: string) => void
+  toggleRead: (id: string) => void
   setPos: (id: string, pos: { x: number; y: number } | undefined) => void
   resetPositions: () => void
 
@@ -190,12 +197,14 @@ export const useStore = create<State>((set, get) => {
     focus: null,
     contextMenu: null,
     speaking: null,
+    lastPosition: null,
     pinned: new Set<string>(),
     highlights: {},
     sidebarOpen: false,
     sidebarTab: 'highlights' as const,
     face: {},
     variants: {},
+    untilHere: {},
     ui: {},
     paraTypes: {},
     classified: new Set<string>(),
@@ -205,6 +214,8 @@ export const useStore = create<State>((set, get) => {
 
     async openBook(book) {
       const cache = await db.loadCache(book.id)
+      const savedPos = db.loadPosition(book.id)
+      const validPos = savedPos && book.nodes[savedPos] ? savedPos : null
       set({
         book,
         error: null,
@@ -220,12 +231,13 @@ export const useStore = create<State>((set, get) => {
         pinned: new Set<string>(),
         sidebarOpen: false,
         face: {},
+        lastPosition: validPos,
       })
       await db.saveBook(book)
     },
 
     closeBook() {
-      set({ book: null, focus: null, expanded: new Set(), variants: {}, ui: {}, face: {}, contextMenu: null, pinned: new Set(), highlights: {}, sidebarOpen: false })
+      set({ book: null, focus: null, expanded: new Set(), variants: {}, untilHere: {}, ui: {}, face: {}, contextMenu: null, pinned: new Set(), highlights: {}, sidebarOpen: false, lastPosition: null })
     },
 
     setLoading: (loading) => set({ loading }),
@@ -233,10 +245,73 @@ export const useStore = create<State>((set, get) => {
 
     setFocus(id) {
       set({ focus: id })
+      const { book } = get()
+      if (book && book.nodes[id]?.kind === 'leaf') {
+        db.savePosition(book.id, id)
+      }
     },
 
     setContextMenu: (contextMenu) => set({ contextMenu }),
     setSpeaking: (speaking) => set({ speaking }),
+
+    returnToLastPosition() {
+      const { book, lastPosition, expanded } = get()
+      if (!book || !lastPosition || !book.nodes[lastPosition]) return
+      const next = expandPathTo(book, lastPosition, expanded)
+      set({ expanded: next, focus: lastPosition, lastPosition: null })
+    },
+
+    dismissLastPosition() {
+      set({ lastPosition: null })
+    },
+
+    async summarizeUntilHere(leafId: string) {
+      const { book } = get()
+      if (!book) return ''
+      const leaf = book.nodes[leafId]
+      if (!leaf) return ''
+      const parentId = leaf.parent
+      if (!parentId) return ''
+      const parent = book.nodes[parentId]
+      if (!parent) return ''
+
+      const chunks: string[] = []
+      for (const cid of parent.children) {
+        const child = book.nodes[cid]
+        if (child.kind === 'leaf') {
+          if (child.leafKind === 'figure') chunks.push(`[figure: ${child.alt || child.text || 'image'}]`)
+          else if (child.leafKind === 'code') chunks.push('```\n' + child.text + '\n```')
+          else if (child.text) chunks.push(child.text)
+        }
+        if (cid === leafId) break
+      }
+      const text = chunks.join('\n\n')
+      if (!text.trim()) return ''
+
+      const parentKind = parent.kind === 'chapter' ? 'chapter' : 'section'
+      const user =
+        `Summarize the following excerpt from the ${parentKind} titled "${parent.title}" in 80–150 words. ` +
+        `This covers only what has been read so far — end where the excerpt ends.\n\n` +
+        `--- BEGIN EXCERPT ---\n${text.slice(0, 8000)}\n--- END EXCERPT ---`
+
+      // Store streaming result in a dedicated untilHere slot keyed by leafId
+      const put = (v: { text: string; pending?: boolean; error?: string }) =>
+        set((st) => ({ untilHere: { ...st.untilHere, [leafId]: v } }))
+      put({ text: '', pending: true })
+      let acc = ''
+      try {
+        await streamCompletion(cfg(), {
+          system: SUMMARY_SYSTEM,
+          user,
+          maxTokens: 500,
+          onDelta: (chunk) => { acc += chunk; put({ text: acc, pending: true }) },
+        })
+        put({ text: acc.trim() })
+      } catch (e) {
+        put({ text: acc, error: String((e as Error).message ?? e) })
+      }
+      return acc
+    },
 
     addHighlight(nodeId, text) {
       const id = `h-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -312,6 +387,13 @@ export const useStore = create<State>((set, get) => {
     toggleFavorite(id) {
       set((st) => ({
         ui: { ...st.ui, [id]: { ...st.ui[id], favorite: !st.ui[id]?.favorite } },
+      }))
+      persist()
+    },
+
+    toggleRead(id) {
+      set((st) => ({
+        ui: { ...st.ui, [id]: { ...st.ui[id], read: !st.ui[id]?.read } },
       }))
       persist()
     },

@@ -84,6 +84,7 @@ function CardInner({
   const variants = useStore((s) => s.variants[node.id])
   const faceIdx = useStore((s) => s.face[node.id] ?? 0)
   const fav = useStore((s) => s.ui[node.id]?.favorite ?? false)
+  const isRead = useStore((s) => s.ui[node.id]?.read ?? false)
   const paraType = useStore((s) => s.paraTypes[node.id])
   const contextMenu = useStore((s) => s.contextMenu)
   const pinned = useStore((s) => s.pinned)
@@ -95,6 +96,7 @@ function CardInner({
   const toggleExpand = useStore((s) => s.toggleExpand)
   const collapseAllBelow = useStore((s) => s.collapseAllBelow)
   const toggleFavorite = useStore((s) => s.toggleFavorite)
+  const toggleRead = useStore((s) => s.toggleRead)
   const togglePin = useStore((s) => s.togglePin)
   const requestVariant = useStore((s) => s.requestVariant)
   const setFace = useStore((s) => s.setFace)
@@ -102,6 +104,8 @@ function CardInner({
   const setContextMenu = useStore((s) => s.setContextMenu)
   const addHighlight = useStore((s) => s.addHighlight)
   const setSpeaking = useStore((s) => s.setSpeaking)
+  const untilHereSlot = useStore((s) => s.untilHere[node.id])
+  const summarizeUntilHere = useStore((s) => s.summarizeUntilHere)
 
   const isFocused = focus === node.id
   const isOpen = expanded.has(node.id)
@@ -127,6 +131,14 @@ function CardInner({
 
   const faces = variants ?? []
   const isLeaf = node.kind === 'leaf'
+
+  const book = useStore((s) => s.book)
+  const parentKindLabel = (() => {
+    if (!book || !isLeaf) return ''
+    const p = node.parent ? book.nodes[node.parent] : null
+    if (!p) return ''
+    return p.kind === 'chapter' ? 'chapter' : 'section'
+  })()
   const idx = Math.min(faceIdx, Math.max(0, faces.length - 1))
   const face = isLeaf ? (faceIdx === 0 ? undefined : faces[faceIdx - 1]) : faces[idx]
   const dots = isLeaf
@@ -160,7 +172,8 @@ function CardInner({
     } catch (e) {
       console.error('TTS error', e)
     } finally {
-      setSpeaking(null)
+      // Only clear if a newer utterance has not already taken over.
+      if (useStore.getState().speaking === node.id) setSpeaking(null)
     }
   }
 
@@ -200,6 +213,8 @@ function CardInner({
     dragging ? 'dragging' : '',
     compact ? 'compact' : '',
     isReader ? 'reader-card' : '',
+    isSpeakingNow ? 'speaking' : '',
+    isRead ? 'read' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -267,6 +282,14 @@ function CardInner({
             </div>
           ) : null}
 
+          {untilHereSlot ? (
+            <div className="until-here-result">
+              <div className="until-here-label">✦ {parentKindLabel} until here</div>
+              <span className={untilHereSlot.pending ? 'spin' : undefined}>{untilHereSlot.text}</span>
+              {untilHereSlot.error ? <div className="err">{untilHereSlot.error}</div> : null}
+            </div>
+          ) : null}
+
           {node.kind !== 'root' ? (
             <div className="card-quickbar">
               {VARIANT_BUTTONS.slice(0, 5).map((b) => (
@@ -293,6 +316,24 @@ function CardInner({
               >
                 {isSpeakingNow ? '⏹' : '🔊'}
               </button>
+              <button
+                title={isRead ? 'Mark as unread (Enter)' : 'Mark as read by eye (Enter)'}
+                data-on={isRead}
+                className="read-btn"
+                onClick={(e) => { e.stopPropagation(); toggleRead(node.id) }}
+              >
+                ✓
+              </button>
+              {isLeaf && parentKindLabel ? (
+                <button
+                  title={`Summarize everything in this ${parentKindLabel} up to here`}
+                  className="until-here-btn"
+                  data-on={!!untilHereSlot}
+                  onClick={(e) => { e.stopPropagation(); void summarizeUntilHere(node.id) }}
+                >
+                  ↑S
+                </button>
+              ) : null}
             </div>
           ) : null}
         </>

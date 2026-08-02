@@ -14,6 +14,7 @@ export function Miller() {
   const settings = useStore((s) => s.settings)
   const setSpeaking = useStore((s) => s.setSpeaking)
   const setFocus = useStore((s) => s.setFocus)
+  const setSidebar = useStore((s) => s.setSidebar)
 
   const { columns, chain } = useMemo(() => {
     const ch = focus
@@ -28,6 +29,19 @@ export function Miller() {
     return { columns: cols, chain: ch }
   }, [book, expanded, focus])
 
+  // Leaf column state used by both the column renderer and the floating nav
+  const leafNav = useMemo(() => {
+    for (let ci = 0; ci < columns.length; ci++) {
+      const col = columns[ci]
+      if (!col.ids.length || book.nodes[col.ids[0]].kind !== 'leaf') continue
+      const focusedId = chain[ci]?.id
+      const focusIdx = focusedId ? col.ids.indexOf(focusedId) : -1
+      if (focusIdx === -1) return null
+      return { ids: col.ids, focusIdx, hasPrev: focusIdx > 0, hasNext: focusIdx < col.ids.length - 1 }
+    }
+    return null
+  }, [columns, chain, book])
+
   const focusDepth = focus ? book.nodes[focus].depth : 0
   const focusParentId = focus ? book.nodes[focus].parent : null
 
@@ -37,7 +51,10 @@ export function Miller() {
     setSpeaking(nodeId)
     try { await speak(node.text, settings.tts) }
     catch (e) { console.error('TTS', e) }
-    finally { setSpeaking(null) }
+    finally {
+      // Only clear if a newer utterance has not already taken over.
+      if (useStore.getState().speaking === nodeId) setSpeaking(null)
+    }
   }
 
   const colRefs = useRef<Map<number, HTMLDivElement>>(new Map())
@@ -45,6 +62,14 @@ export function Miller() {
     const el = colRefs.current.get(focusDepth)
     el?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
   }, [focusDepth, focus])
+
+  const floatNav = (dir: -1 | 1) => {
+    if (!leafNav) return
+    const targetId = leafNav.ids[leafNav.focusIdx + dir]
+    if (!targetId) return
+    stopSpeaking(); setSpeaking(null); setFocus(targetId)
+    if (settings.paraNavMode === 'tts') void speakCurrent(targetId)
+  }
 
   return (
     <div className="miller">
@@ -139,5 +164,26 @@ export function Miller() {
         )
       })}
     </div>
+    {leafNav && (
+      <div className="float-nav">
+        <button
+          className="float-nav-btn"
+          disabled={!leafNav.hasPrev}
+          onClick={() => floatNav(-1)}
+          title="Previous paragraph"
+        >↑</button>
+        <button
+          className="float-nav-btn"
+          onClick={() => setSidebar(true, 'favorites')}
+          title="Favorites"
+        >★</button>
+        <button
+          className="float-nav-btn"
+          disabled={!leafNav.hasNext}
+          onClick={() => floatNav(1)}
+          title="Next paragraph"
+        >↓</button>
+      </div>
+    )}
   )
 }

@@ -43,18 +43,37 @@ export async function speak(text: string, tts: TtsConfig): Promise<void> {
   const rate = tts.rate ?? 1
 
   if (!tts.provider || tts.provider === 'browser') {
-    const u = new SpeechSynthesisUtterance(text)
-    u.rate = rate
-    window.speechSynthesis.speak(u)
-    return
+    // Resolve only when the utterance actually finishes, so callers can keep a
+    // "speaking" indicator lit for the duration.
+    return new Promise<void>((resolve) => {
+      const u = new SpeechSynthesisUtterance(text)
+      u.rate = rate
+      // Chrome silently stops long utterances after ~15s unless nudged.
+      const keepAlive = window.setInterval(() => {
+        if (!window.speechSynthesis.speaking) {
+          window.clearInterval(keepAlive)
+          return
+        }
+        window.speechSynthesis.pause()
+        window.speechSynthesis.resume()
+      }, 10000)
+      const done = () => {
+        window.clearInterval(keepAlive)
+        resolve()
+      }
+      u.onend = done
+      u.onerror = done
+      window.speechSynthesis.speak(u)
+    })
   }
 
   if (tts.provider === 'openai') {
+    const model = tts.openaiModel || 'tts-1'
     const res = await fetch('https://api.openai.com/v1/audio/speech', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${tts.openaiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'tts-1',
+        model,
         input: text.slice(0, 4096),
         voice: tts.openaiVoice || 'nova',
         speed: Math.max(0.25, Math.min(4, rate)),
@@ -89,21 +108,44 @@ export async function speak(text: string, tts: TtsConfig): Promise<void> {
   }
 
   if (tts.provider === 'gemini') {
-    const res = await fetch(
-      `https://texttospeech.googleapis.com/v1/text:synthesize?key=${tts.geminiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          input: { text: text.slice(0, 5000) },
-          voice: { languageCode: 'en-US', name: tts.geminiVoice || 'en-US-Wavenet-D' },
-          audioConfig: { audioEncoding: 'MP3', speakingRate: rate },
-        }),
-      },
-    )
-    if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${await res.text()}`)
-    const { audioContent } = (await res.json()) as { audioContent: string }
-    await playBase64(audioContent)
+    if ((tts.geminiApi ?? 'cloud') === 'native') {
+      // Gemini 2.5 Flash native TTS via Gemini API
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${tts.geminiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: text.slice(0, 5000) }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: tts.geminiVoice || 'Kore' } } },
+            },
+          }),
+        },
+      )
+      if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${await res.text()}`)
+      const data = await res.json()
+      const b64 = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data
+      if (b64) await playBase64(b64)
+    } else {
+      // Google Cloud Text-to-Speech (Wavenet / Neural2 / Studio voices)
+      const res = await fetch(
+        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${tts.geminiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            input: { text: text.slice(0, 5000) },
+            voice: { languageCode: 'en-US', name: tts.geminiVoice || 'en-US-Wavenet-D' },
+            audioConfig: { audioEncoding: 'MP3', speakingRate: rate },
+          }),
+        },
+      )
+      if (!res.ok) throw new Error(`Google Cloud TTS ${res.status}: ${await res.text()}`)
+      const { audioContent } = (await res.json()) as { audioContent: string }
+      await playBase64(audioContent)
+    }
     return
   }
 }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useStore } from './store'
 import { VARIANT_BUTTONS } from './llm/prompts'
+import { stopSpeaking } from './tts'
 import {
   jumpToLevel,
   stepBestAvailable,
@@ -64,10 +65,21 @@ export function useKeys() {
         return
       }
 
+      // Space — stop TTS
+      if (e.key === ' ') {
+        if (st.speaking) {
+          e.preventDefault()
+          stopSpeaking()
+          st.setSpeaking(null)
+        }
+        return
+      }
+
       if (!book || !focus) return
 
       const force = (e.ctrlKey || e.metaKey) && e.shiftKey
       const alt = e.altKey
+      const plain = !alt && !e.ctrlKey && !e.metaKey
 
       if (/^[0-9]$/.test(e.key) && !alt) {
         e.preventDefault()
@@ -82,7 +94,8 @@ export function useKeys() {
             e.preventDefault()
             navBack = null
             st.applyNav(stepForceSameLevel(book, focus, 1, expanded))
-          } else if (alt) {
+          } else if (plain || alt) {
+            // plain or alt: navigate to next card (was alt-only before)
             e.preventDefault()
             navBack = null
             st.applyNav(stepBestAvailable(book, focus, 1, expanded))
@@ -93,17 +106,20 @@ export function useKeys() {
             e.preventDefault()
             navBack = null
             st.applyNav(stepForceSameLevel(book, focus, -1, expanded))
-          } else if (alt) {
+          } else if (plain || alt) {
             e.preventDefault()
             navBack = null
             st.applyNav(stepBestAvailable(book, focus, -1, expanded))
           }
           return
         case 'ArrowRight':
-          if (force || alt) {
+          if (force) {
             e.preventDefault()
-            // Return to the child we came from (if alt+left set it), else force-open next level.
-            if (alt && navBack !== null && book.nodes[navBack]?.parent === focus) {
+            navBack = null
+            st.applyNav(stepInForce(book, focus, expanded))
+          } else if (plain || alt) {
+            e.preventDefault()
+            if (navBack !== null && book.nodes[navBack]?.parent === focus) {
               st.setFocus(navBack)
               navBack = null
             } else {
@@ -118,13 +134,29 @@ export function useKeys() {
             navBack = null
             st.collapseAllBelow(focus)
             st.applyNav(stepOut(book, focus))
-          } else if (alt) {
+          } else if (plain || alt) {
             e.preventDefault()
-            // Remember where we are, then go to parent.
             navBack = focus
             st.applyNav(stepOut(book, focus))
           }
           return
+        case 'PageDown':
+        case 'PageUp': {
+          e.preventDefault()
+          if (alt) {
+            // Alt+PgUp/Down: navigate cards up/down in the list
+            navBack = null
+            st.applyNav(stepBestAvailable(book, focus, e.key === 'PageDown' ? 1 : -1, expanded))
+          } else {
+            // PgUp/Down: scroll within the focused card body
+            const card = document.querySelector('.card.focused')
+            const body = card?.querySelector('.card-body') as HTMLElement | null
+            if (body) {
+              body.scrollBy({ top: e.key === 'PageDown' ? body.clientHeight * 0.85 : -body.clientHeight * 0.85, behavior: 'smooth' })
+            }
+          }
+          return
+        }
         case '[':
           e.preventDefault()
           st.cycleFace(focus, -1)
@@ -143,7 +175,11 @@ export function useKeys() {
           return
         case 'Enter':
           e.preventDefault()
-          st.toggleExpand(focus)
+          if (book.nodes[focus]?.kind === 'leaf') {
+            st.toggleRead(focus)
+          } else {
+            st.toggleExpand(focus)
+          }
           return
         case '?':
           e.preventDefault()

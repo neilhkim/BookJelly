@@ -64,3 +64,13 @@ export function loadSettings(): Settings | undefined {
 export function saveSettings(s: Settings) {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(s))
 }
+
+const posKey = (bookId: string) => `bj:pos:${bookId}`
+
+export function savePosition(bookId: string, nodeId: string): void {
+  localStorage.setItem(posKey(bookId), nodeId)
+}
+
+export function loadPosition(bookId: string): string | undefined {
+  return localStorage.getItem(posKey(bookId)) ?? undefined
+}
