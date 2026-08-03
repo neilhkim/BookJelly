@@ -48,7 +48,14 @@ select, input[type=text], input[type=password] {
 }
 .brand { font-weight: 700; color: var(--accent); letter-spacing: .03em; white-space: nowrap; }
 #book-title-bar {
-  font-size: 13px; color: var(--dim); flex: 1; min-width: 0;
+  flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 1px;
+}
+#book-title-text {
+  font-size: 13px; color: var(--dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#book-author-text {
+  font-size: 11px; color: var(--faint); font-style: italic;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .icon-btn { padding: 6px 9px; font-size: 16px; border-radius: 7px; flex: 0 0 auto; }
@@ -160,7 +167,7 @@ select, input[type=text], input[type=password] {
 .para-wrap { position: relative; }
 .para-actions {
   display: flex; gap: 4px; padding: 2px 0 4px;
-  opacity: 0; transition: opacity .15s;
+  opacity: 0.35; transition: opacity .15s;
 }
 .para-wrap:hover .para-actions,
 .para-wrap:focus-within .para-actions { opacity: 1; }
@@ -219,8 +226,10 @@ select, input[type=text], input[type=password] {
 .ai-result {
   background: color-mix(in srgb, var(--accent-dim) 25%, var(--bg2));
   border-left: 3px solid var(--accent-dim); border-radius: 0 7px 7px 0;
-  padding: 9px 13px; font-size: 13px; color: var(--dim); line-height: 1.65; margin: 2px 0 10px;
+  padding: 9px 13px; font-size: 15px; color: var(--dim); line-height: 1.75; margin: 2px 0 10px;
+  cursor: pointer;
 }
+.ai-result:hover { background: color-mix(in srgb, var(--accent-dim) 40%, var(--bg2)); }
 
 /* ── Highlights ── */
 mark.hl {
@@ -333,7 +342,10 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   <div id="toolbar">
     <button id="menu-btn" class="icon-btn" title="Toggle sidebar">☰</button>
     <span class="brand">BookJelly</span>
-    <span id="book-title-bar"></span>
+    <span id="book-title-bar">
+      <span id="book-title-text"></span>
+      <span id="book-author-text"></span>
+    </span>
     <button id="bm-btn" class="icon-btn" title="Save place" style="display:none">🔖</button>
     <button id="open-btn" style="white-space:nowrap;flex:0 0 auto;font-size:13px;padding:5px 11px">Open EPUB</button>
     <button id="cfg-btn" class="icon-btn" title="Settings">⚙</button>
@@ -344,7 +356,7 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   <div id="settings-panel" hidden></div>
 
   <div id="body">
-    <div id="sidebar" class="open">
+    <div id="sidebar">
       <div id="sidebar-tabs">
         <button class="sidebar-tab active" id="tab-toc">Contents</button>
         <button class="sidebar-tab" id="tab-favs">★ Favorites</button>
@@ -594,6 +606,34 @@ async function llmSummarize(text, el) {
       body = JSON.stringify({ model: cfg.llmModel || 'gpt-4o-mini', max_tokens: 500,
         messages: [{ role: 'system', content: 'Summarize in 80-120 words. Plain prose, no preamble.' },
                    { role: 'user', content: text.slice(0, 8000) }] });
+    }
+    var res = await fetch(url, { method: 'POST', headers: headers, body: body });
+    if (!res.ok) throw new Error(res.status + ': ' + await res.text());
+    var dd = await res.json();
+    el.textContent = p === 'anthropic'
+      ? (dd.content && dd.content[0] && dd.content[0].text)
+      : (dd.choices && dd.choices[0] && dd.choices[0].message && dd.choices[0].message.content);
+  } catch (e) { el.textContent = '⚠ ' + e.message; }
+}
+
+async function llmFun(text, el) {
+  var p = cfg.llmProvider || 'openai';
+  var key = cfg.llmKey || '';
+  if (!key) { el.textContent = '⚠ No API key — open Settings ⚙'; return; }
+  el.textContent = '🎉 Brewing chaos…';
+  var sys = 'You are a hilariously caffeinated literary comedian. Take the chapter and rewrite its core ideas as a wildly entertaining, witty, punchy roast — jokes, absurd analogies, pop culture references, dramatic exaggerations. 100-150 words. No boring summaries. Make them laugh and wake up.';
+  try {
+    var url, headers, body;
+    if (p === 'anthropic') {
+      url = 'https://api.anthropic.com/v1/messages';
+      headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
+      body = JSON.stringify({ model: cfg.llmModel || 'claude-haiku-4-5-20251001', max_tokens: 600,
+        system: sys, messages: [{ role: 'user', content: text.slice(0, 8000) }] });
+    } else {
+      url = cfg.llmBase || 'https://api.openai.com/v1/chat/completions';
+      headers = { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
+      body = JSON.stringify({ model: cfg.llmModel || 'gpt-4o-mini', max_tokens: 600,
+        messages: [{ role: 'system', content: sys }, { role: 'user', content: text.slice(0, 8000) }] });
     }
     var res = await fetch(url, { method: 'POST', headers: headers, body: body });
     if (!res.ok) throw new Error(res.status + ': ' + await res.text());
@@ -899,7 +939,12 @@ function applyParaHighlights(inner, ci) {
 function renderBook(b) {
   book = b;
   initBook(b);
-  document.getElementById('book-title-bar').textContent = b.title;
+  document.getElementById('book-title-text').textContent = b.title;
+  document.getElementById('book-author-text').textContent = b.creator || '';
+  // Open sidebar on desktop when book loads (unless user had it closed)
+  if (!cfg.sidebarClosed && window.innerWidth > 680) {
+    document.getElementById('sidebar').classList.remove('collapsed');
+  }
   var toc = document.getElementById('toc-list');
   toc.innerHTML = '';
   b.chapters.forEach(function (ch, i) {
@@ -945,12 +990,29 @@ function goChapter(i, skipScrollReset) {
   sumBtn.onclick = function () {
     sumBtn.disabled = true;
     var el = document.createElement('div'); el.className = 'ai-result';
+    el.title = 'Click to read aloud';
+    el.addEventListener('click', function () { ttsSpeak(el.textContent); });
     sumBar.appendChild(el);
     var texts = [];
     ch.body.querySelectorAll('p').forEach(function (p) { if (p.textContent.trim()) texts.push(p.textContent.trim()); });
     llmSummarize(texts.join('\n\n'), el).catch(function () {});
   };
   sumBar.appendChild(sumBtn);
+  var funBtn = document.createElement('button');
+  funBtn.textContent = '🎉 Fun!';
+  funBtn.title = 'Generate a witty, hilarious take to wake you up';
+  funBtn.onclick = function () {
+    funBtn.disabled = true;
+    var el = document.createElement('div'); el.className = 'ai-result';
+    el.style.cssText = 'border-left: 3px solid var(--fav); padding-left: 10px;';
+    el.title = 'Click to read aloud';
+    el.addEventListener('click', function () { ttsSpeak(el.textContent); });
+    sumBar.appendChild(el);
+    var texts = [];
+    ch.body.querySelectorAll('p').forEach(function (p) { if (p.textContent.trim()) texts.push(p.textContent.trim()); });
+    llmFun(texts.join('\n\n'), el).then(function () { funBtn.disabled = false; }).catch(function () { funBtn.disabled = false; });
+  };
+  sumBar.appendChild(funBtn);
   inner.appendChild(sumBar);
 
   var blocks = ch.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, table, figure, img');
@@ -1044,13 +1106,19 @@ function goChapter(i, skipScrollReset) {
         actions.className = 'para-actions';
 
         var aiBtn = document.createElement('button');
-        aiBtn.textContent = '✦ Explain';
+        aiBtn.textContent = '✦ Summarize';
         (function (b2, w) {
           aiBtn.onclick = function () {
-            var slot = w.querySelector('.ai-result');
-            if (slot) { slot.remove(); return; }
-            slot = document.createElement('div'); slot.className = 'ai-result'; w.appendChild(slot);
-            llmSummarize(b2.textContent, slot).catch(function () {});
+            var slot = w.querySelector('.explain-result');
+            if (slot) { slot.remove(); aiBtn.disabled = false; return; }
+            slot = document.createElement('div'); slot.className = 'ai-result explain-result';
+            slot.title = 'Click to read aloud';
+            slot.addEventListener('click', function () { ttsSpeak(slot.textContent); });
+            w.appendChild(slot);
+            aiBtn.disabled = true;
+            llmSummarize(b2.textContent, slot)
+              .then(function () { aiBtn.disabled = false; })
+              .catch(function () { aiBtn.disabled = false; });
           };
         })(blk, wrap);
 
@@ -1059,10 +1127,13 @@ function goChapter(i, skipScrollReset) {
         (function (capturedBidx, w) {
           sumUntilBtn.onclick = function () {
             var existing = w.querySelector('.sum-until-result');
-            if (existing) { existing.remove(); return; }
+            if (existing) { existing.remove(); sumUntilBtn.disabled = false; return; }
             var slot = document.createElement('div');
             slot.className = 'ai-result sum-until-result';
+            slot.title = 'Click to read aloud';
+            slot.addEventListener('click', function () { ttsSpeak(slot.textContent); });
             w.appendChild(slot);
+            sumUntilBtn.disabled = true;
             // Collect all paragraphs in this chapter up to and including this one
             var allWraps = document.querySelectorAll('#content-inner .para-wrap');
             var texts = [];
@@ -1073,12 +1144,13 @@ function goChapter(i, skipScrollReset) {
               if (parseInt(aw.dataset.bidx, 10) === capturedBidx) break;
             }
             var combined = texts.join('\n\n');
-            // Determine chapter title for prompt
             var chTitle = (book && book.chapters[chIdx] && book.chapters[chIdx].title) || 'this chapter';
             var llmText = 'Summarize the following excerpt from the chapter titled "' + chTitle +
               '" in 80–150 words. This covers only what has been read so far.\n\n' +
               '--- BEGIN EXCERPT ---\n' + combined.slice(0, 8000) + '\n--- END EXCERPT ---';
-            llmSummarize(llmText, slot).catch(function () {});
+            llmSummarize(llmText, slot)
+              .then(function () { sumUntilBtn.disabled = false; })
+              .catch(function () { sumUntilBtn.disabled = false; });
           };
         })(currentBidx, wrap);
 
@@ -1088,7 +1160,7 @@ function goChapter(i, skipScrollReset) {
         actions.appendChild(aiBtn);
         actions.appendChild(sumUntilBtn);
         actions.appendChild(noteBtn);
-        wrap.appendChild(actions);
+        wrap.insertBefore(actions, wrap.firstChild);
 
         attachNote(wrap, i, currentBidx, noteBtn);
 
@@ -1402,13 +1474,14 @@ function buildSettings() {
 
 // ── Load file ─────────────────────────────────────────────────────────────────
 async function loadFile(file) {
-  document.getElementById('book-title-bar').textContent = 'Loading…';
+  document.getElementById('book-title-text').textContent = 'Loading…';
+  document.getElementById('book-author-text').textContent = '';
   try {
     var buf = await file.arrayBuffer();
     idbSet('lastEpub', { name: file.name, buf: buf }).catch(function () {});
     renderBook(await parseEpub(buf));
   } catch (e) {
-    document.getElementById('book-title-bar').textContent = '';
+    document.getElementById('book-title-text').textContent = '';
     alert('Could not open EPUB:\n\n' + e.message); console.error(e);
   }
 }
@@ -1432,11 +1505,8 @@ document.addEventListener('DOMContentLoaded', function () {
   buildSettings();
 
   var sidebarEl = document.getElementById('sidebar');
-  // Sidebar is open by default; only restore a collapsed state the user chose.
-  if (cfg.sidebarClosed) {
-    sidebarEl.classList.remove('open');
-    sidebarEl.classList.add('collapsed');
-  }
+  // Always start collapsed — renderBook opens it when a book is loaded.
+  sidebarEl.classList.add('collapsed');
   document.getElementById('menu-btn').onclick = function () {
     if (window.innerWidth <= 680) {
       sidebarEl.classList.remove('collapsed');
@@ -1471,9 +1541,9 @@ document.addEventListener('DOMContentLoaded', function () {
   // Auto-reload last epub
   idbGet('lastEpub').then(function (last) {
     if (!last || !last.buf || book) return;
-    document.getElementById('book-title-bar').textContent = 'Reopening "' + last.name + '"…';
+    document.getElementById('book-title-text').textContent = 'Reopening "' + last.name + '"…';
     parseEpub(last.buf).then(function (b) { renderBook(b); }).catch(function () {
-      document.getElementById('book-title-bar').textContent = '';
+      document.getElementById('book-title-text').textContent = '';
     });
   }).catch(function () {});
 
