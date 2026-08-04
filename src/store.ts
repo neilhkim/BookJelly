@@ -9,6 +9,7 @@ import type {
   Variant,
   VariantKind,
 } from './types'
+import { stopSpeaking } from './tts'
 import { PROVIDERS, streamCompletion } from './llm/providers'
 import {
   SUMMARY_SYSTEM,
@@ -69,6 +70,8 @@ interface State {
 
   variants: Record<string, Variant[]>
   untilHere: Record<string, { text: string; pending?: boolean; error?: string }>
+  fromHere: Record<string, { text: string; pending?: boolean; error?: string }>
+  spoke: Set<string>
   ui: Record<string, NodeUiState>
   paraTypes: Record<string, ParaType>
   classified: Set<string>
@@ -91,6 +94,9 @@ interface State {
   returnToLastPosition: () => void
   dismissLastPosition: () => void
   summarizeUntilHere: (leafId: string) => Promise<string>
+  summarizeFromHere: (leafId: string) => Promise<string>
+  setSpokeAdd: (id: string) => void
+  spokeClear: (id: string) => void
   togglePin: (id: string) => void
   addHighlight: (nodeId: string, text: string) => void
   removeHighlight: (nodeId: string, highlightId: string) => void
@@ -205,6 +211,8 @@ export const useStore = create<State>((set, get) => {
     face: {},
     variants: {},
     untilHere: {},
+    fromHere: {},
+    spoke: new Set<string>(),
     ui: {},
     paraTypes: {},
     classified: new Set<string>(),
@@ -237,7 +245,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     closeBook() {
-      set({ book: null, focus: null, expanded: new Set(), variants: {}, untilHere: {}, ui: {}, face: {}, contextMenu: null, pinned: new Set(), highlights: {}, sidebarOpen: false, lastPosition: null })
+      set({ book: null, focus: null, expanded: new Set(), variants: {}, untilHere: {}, fromHere: {}, spoke: new Set(), ui: {}, face: {}, contextMenu: null, pinned: new Set(), highlights: {}, sidebarOpen: false, lastPosition: null })
     },
 
     setLoading: (loading) => set({ loading }),
@@ -266,6 +274,8 @@ export const useStore = create<State>((set, get) => {
     },
 
     async summarizeUntilHere(leafId: string) {
+      stopSpeaking()
+      set({ speaking: null })
       const { book } = get()
       if (!book) return ''
       const leaf = book.nodes[leafId]
@@ -311,6 +321,69 @@ export const useStore = create<State>((set, get) => {
         put({ text: acc, error: String((e as Error).message ?? e) })
       }
       return acc
+    },
+
+    async summarizeFromHere(leafId: string) {
+      stopSpeaking()
+      set({ speaking: null })
+      const { book } = get()
+      if (!book) return ''
+      const leaf = book.nodes[leafId]
+      if (!leaf) return ''
+      const parentId = leaf.parent
+      if (!parentId) return ''
+      const parent = book.nodes[parentId]
+      if (!parent) return ''
+
+      const chunks: string[] = []
+      let collecting = false
+      for (const cid of parent.children) {
+        if (cid === leafId) collecting = true
+        if (!collecting) continue
+        const child = book.nodes[cid]
+        if (child.kind === 'leaf') {
+          if (child.leafKind === 'figure') chunks.push(`[figure: ${child.alt || child.text || 'image'}]`)
+          else if (child.leafKind === 'code') chunks.push('```\n' + child.text + '\n```')
+          else if (child.text) chunks.push(child.text)
+        }
+      }
+      const text = chunks.join('\n\n')
+      if (!text.trim()) return ''
+
+      const parentKind = parent.kind === 'chapter' ? 'chapter' : 'section'
+      const user =
+        `Summarize the following excerpt from the ${parentKind} titled "${parent.title}" in 80–150 words. ` +
+        `This covers from the current position to the end of the ${parentKind}.\n\n` +
+        `--- BEGIN EXCERPT ---\n${text.slice(0, 8000)}\n--- END EXCERPT ---`
+
+      const put = (v: { text: string; pending?: boolean; error?: string }) =>
+        set((st) => ({ fromHere: { ...st.fromHere, [leafId]: v } }))
+      put({ text: '', pending: true })
+      let acc = ''
+      try {
+        await streamCompletion(cfg(), {
+          system: SUMMARY_SYSTEM,
+          user,
+          maxTokens: 500,
+          onDelta: (chunk) => { acc += chunk; put({ text: acc, pending: true }) },
+        })
+        put({ text: acc.trim() })
+      } catch (e) {
+        put({ text: acc, error: String((e as Error).message ?? e) })
+      }
+      return acc
+    },
+
+    setSpokeAdd(id: string) {
+      set((st) => ({ spoke: new Set([...st.spoke, id]) }))
+    },
+
+    spokeClear(id: string) {
+      set((st) => {
+        const next = new Set(st.spoke)
+        next.delete(id)
+        return { spoke: next }
+      })
     },
 
     addHighlight(nodeId, text) {

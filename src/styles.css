@@ -680,6 +680,10 @@ kbd {
   0%, 100% { background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
   50% { background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
 }
+.card.spoke {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+}
 .card.read {
   opacity: 0.6;
   position: relative;

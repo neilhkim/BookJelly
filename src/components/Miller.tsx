@@ -72,6 +72,7 @@ export function Miller() {
   }
 
   return (
+    <>
     <div className="miller">
       {columns.map((col, ci) => {
         const level = col.ids.length ? book.nodes[col.ids[0]].level : 0
@@ -183,7 +184,18 @@ export function Miller() {
           onClick={() => floatNav(1)}
           title="Next paragraph"
         >↓</button>
+        <button
+          className="float-nav-btn"
+          disabled={!leafNav.hasNext}
+          onClick={() => {
+            const lastId = leafNav.ids[leafNav.ids.length - 1]
+            stopSpeaking(); setSpeaking(null); setFocus(lastId)
+            if (settings.paraNavMode === 'tts') void speakCurrent(lastId)
+          }}
+          title="Jump to last paragraph"
+        >⤓</button>
       </div>
     )}
+    </>
   )
 }

@@ -105,13 +105,19 @@ function CardInner({
   const addHighlight = useStore((s) => s.addHighlight)
   const setSpeaking = useStore((s) => s.setSpeaking)
   const untilHereSlot = useStore((s) => s.untilHere[node.id])
+  const fromHereSlot = useStore((s) => s.fromHere[node.id])
+  const spoke = useStore((s) => s.spoke)
+  const setSpokeAdd = useStore((s) => s.setSpokeAdd)
+  const spokeClear = useStore((s) => s.spokeClear)
   const summarizeUntilHere = useStore((s) => s.summarizeUntilHere)
+  const summarizeFromHere = useStore((s) => s.summarizeFromHere)
 
   const isFocused = focus === node.id
   const isOpen = expanded.has(node.id)
   const hasKids = node.children.length > 0
   const isPinned = pinned.has(node.id)
   const isSpeakingNow = speaking === node.id
+  const isSpoke = spoke.has(node.id)
   const ref = useRef<HTMLDivElement>(null)
   const [sel, setSel] = useState<{ text: string; x: number; y: number } | null>(null)
 
@@ -162,6 +168,11 @@ function CardInner({
     if (isSpeakingNow) {
       stopSpeaking()
       setSpeaking(null)
+      setSpokeAdd(node.id)
+      return
+    }
+    if (isSpoke) {
+      spokeClear(node.id)
       return
     }
     const text = face?.text ?? (isLeaf ? (node.text ?? '') : '')
@@ -172,8 +183,10 @@ function CardInner({
     } catch (e) {
       console.error('TTS error', e)
     } finally {
-      // Only clear if a newer utterance has not already taken over.
-      if (useStore.getState().speaking === node.id) setSpeaking(null)
+      if (useStore.getState().speaking === node.id) {
+        setSpeaking(null)
+        setSpokeAdd(node.id)
+      }
     }
   }
 
@@ -214,6 +227,7 @@ function CardInner({
     compact ? 'compact' : '',
     isReader ? 'reader-card' : '',
     isSpeakingNow ? 'speaking' : '',
+    isSpoke && !isSpeakingNow ? 'spoke' : '',
     isRead ? 'read' : '',
   ]
     .filter(Boolean)
@@ -290,6 +304,14 @@ function CardInner({
             </div>
           ) : null}
 
+          {fromHereSlot ? (
+            <div className="until-here-result">
+              <div className="until-here-label">✦ {parentKindLabel} from here to end</div>
+              <span className={fromHereSlot.pending ? 'spin' : undefined}>{fromHereSlot.text}</span>
+              {fromHereSlot.error ? <div className="err">{fromHereSlot.error}</div> : null}
+            </div>
+          ) : null}
+
           {node.kind !== 'root' ? (
             <div className="card-quickbar">
               {VARIANT_BUTTONS.slice(0, 5).map((b) => (
@@ -325,14 +347,24 @@ function CardInner({
                 ✓
               </button>
               {isLeaf && parentKindLabel ? (
-                <button
-                  title={`Summarize everything in this ${parentKindLabel} up to here`}
-                  className="until-here-btn"
-                  data-on={!!untilHereSlot}
-                  onClick={(e) => { e.stopPropagation(); void summarizeUntilHere(node.id) }}
-                >
-                  ↑S
-                </button>
+                <>
+                  <button
+                    title={`Summarize this ${parentKindLabel} up to here`}
+                    className="until-here-btn"
+                    data-on={!!untilHereSlot}
+                    onClick={(e) => { e.stopPropagation(); void summarizeUntilHere(node.id) }}
+                  >
+                    ↑S
+                  </button>
+                  <button
+                    title={`Summarize this ${parentKindLabel} from here to end`}
+                    className="until-here-btn"
+                    data-on={!!fromHereSlot}
+                    onClick={(e) => { e.stopPropagation(); void summarizeFromHere(node.id) }}
+                  >
+                    ↓S
+                  </button>
+                </>
               ) : null}
             </div>
           ) : null}

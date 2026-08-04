@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useStore } from './store'
 import { VARIANT_BUTTONS } from './llm/prompts'
-import { stopSpeaking } from './tts'
+import { speak, stopSpeaking } from './tts'
 import {
   jumpToLevel,
   stepBestAvailable,
@@ -95,10 +95,21 @@ export function useKeys() {
             navBack = null
             st.applyNav(stepForceSameLevel(book, focus, 1, expanded))
           } else if (plain || alt) {
-            // plain or alt: navigate to next card (was alt-only before)
             e.preventDefault()
             navBack = null
-            st.applyNav(stepBestAvailable(book, focus, 1, expanded))
+            const downResult = stepBestAvailable(book, focus, 1, expanded)
+            st.applyNav(downResult)
+            if (downResult.focus && st.settings.paraNavMode === 'tts') {
+              const node = book.nodes[downResult.focus]
+              if (node?.kind === 'leaf' && node.text?.trim()) {
+                stopSpeaking()
+                st.setSpeaking(downResult.focus)
+                const targetId = downResult.focus
+                void speak(node.text, st.settings.tts)
+                  .catch((e: unknown) => console.error('TTS', e))
+                  .finally(() => { if (useStore.getState().speaking === targetId) st.setSpeaking(null) })
+              }
+            }
           }
           return
         case 'ArrowUp':
@@ -109,7 +120,19 @@ export function useKeys() {
           } else if (plain || alt) {
             e.preventDefault()
             navBack = null
-            st.applyNav(stepBestAvailable(book, focus, -1, expanded))
+            const upResult = stepBestAvailable(book, focus, -1, expanded)
+            st.applyNav(upResult)
+            if (upResult.focus && st.settings.paraNavMode === 'tts') {
+              const node = book.nodes[upResult.focus]
+              if (node?.kind === 'leaf' && node.text?.trim()) {
+                stopSpeaking()
+                st.setSpeaking(upResult.focus)
+                const targetId = upResult.focus
+                void speak(node.text, st.settings.tts)
+                  .catch((e: unknown) => console.error('TTS', e))
+                  .finally(() => { if (useStore.getState().speaking === targetId) st.setSpeaking(null) })
+              }
+            }
           }
           return
         case 'ArrowRight':

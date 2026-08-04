@@ -253,6 +253,12 @@ select, input[type=text], input[type=password] {
   border-radius: 0 5px 5px 0;
 }
 .para-wrap.tts-initiated.speaking { border-left-width: 4px; border-left-color: var(--tts); }
+.para-wrap.para-spoke {
+  border-left: 3px solid color-mix(in srgb, var(--tts) 60%, transparent);
+  padding-left: 8px;
+  background: color-mix(in srgb, var(--tts) 10%, transparent);
+  border-radius: 0 5px 5px 0;
+}
 .ai-result {
   background: color-mix(in srgb, var(--accent-dim) 25%, var(--bg2));
   border-left: 3px solid var(--accent-dim); border-radius: 0 7px 7px 0;
@@ -481,6 +487,7 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 <div id="para-nav">
   <button id="para-up-btn" title="Previous paragraph" disabled>↑</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>↓</button>
+  <button id="para-end-btn" title="Jump to last paragraph" disabled>⤓</button>
 </div>
 
 <!-- Floating highlight button -->
@@ -618,6 +625,7 @@ function stopAllTts() {
     currentSpeakingWrap.classList.remove('speaking', 'paused', 'tts-initiated');
     currentSpeakingWrap = null;
   }
+  // para-spoke is intentionally NOT cleared here — it persists until user clicks the card.
   // Clear card TTS visuals.
   document.querySelectorAll('.llm-card.tts-initiated').forEach(function (c) {
     c.classList.remove('tts-initiated');
@@ -1389,13 +1397,15 @@ function goChapter(i, skipScrollReset) {
             clearTimeout(lpTimer);
             if (longPressed) return;
             if (Math.abs(e.clientX - pStart.x) > 5 || Math.abs(e.clientY - pStart.y) > 5) return;
-            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn')) return;
+            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn') || e.target.closest('.para-ai-bar')) return;
             var sel = window.getSelection();
             if (sel && sel.toString().trim().length > 1) return;
 
-            // If currently speaking, stop TTS
+            // If currently speaking, stop TTS and mark as spoke
             if (capturedWrap.classList.contains('speaking')) {
-              stopAllTts(); return;
+              stopAllTts();
+              capturedWrap.classList.add('para-spoke');
+              return;
             }
 
             // If already focused, start TTS
@@ -1405,6 +1415,7 @@ function goChapter(i, skipScrollReset) {
               lastActiveCi = i;
               lastActiveBidx = capturedBidx;
               updateParaNav();
+              capturedWrap.classList.remove('para-spoke');
               capturedWrap.classList.add('speaking', 'tts-initiated');
               currentSpeakingWrap = capturedWrap;
               ttsSpeak(capturedBlk.textContent)
@@ -1412,6 +1423,7 @@ function goChapter(i, skipScrollReset) {
                   capturedWrap.classList.remove('speaking', 'paused');
                   if (currentSpeakingWrap === capturedWrap) currentSpeakingWrap = null;
                   ttsIsPaused = false;
+                  capturedWrap.classList.add('para-spoke');
                 })
                 .catch(function () {
                   capturedWrap.classList.remove('speaking', 'paused');
@@ -1421,7 +1433,8 @@ function goChapter(i, skipScrollReset) {
               return;
             }
 
-            // First click: stop any TTS, focus this card
+            // First click: stop any TTS, focus this card (clears para-spoke)
+            capturedWrap.classList.remove('para-spoke');
             stopAllTts();
             setParaFocus(capturedWrap, i, capturedBidx);
           });
@@ -1488,8 +1501,46 @@ function goChapter(i, skipScrollReset) {
           };
         })(currentBidx, wrap);
 
+        var fromBtn2 = document.createElement('button');
+        fromBtn2.className = 'ai-until-btn';
+        fromBtn2.textContent = 'sum. from here';
+        (function (capturedBidx2, w2) {
+          function textFromHere() {
+            var allWraps = document.querySelectorAll('#content-inner .para-wrap');
+            var texts = [];
+            var collecting = false;
+            for (var wi = 0; wi < allWraps.length; wi++) {
+              var aw = allWraps[wi];
+              if (parseInt(aw.dataset.bidx, 10) === capturedBidx2) collecting = true;
+              if (!collecting) continue;
+              var p2 = aw.querySelector('p, blockquote');
+              if (p2 && p2.textContent.trim()) texts.push(p2.textContent.trim());
+            }
+            var chTitle = (book && book.chapters[chIdx] && book.chapters[chIdx].title) || 'this chapter';
+            return 'The following is an excerpt from the chapter titled "' + chTitle +
+              '", covering from the current position to the end of the chapter.\n\n' +
+              '--- BEGIN EXCERPT ---\n' + texts.join('\n\n').slice(0, 10000) + '\n--- END EXCERPT ---';
+          }
+          fromBtn2.onclick = function (e) {
+            e.stopPropagation();
+            var existing = w2.querySelector('.card-from');
+            if (existing) { existing.remove(); return; }
+            var c = buildCard({
+              getText: textFromHere,
+              ci: i, bidx: 'f' + capturedBidx2, srcLabel: 'from here to end',
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+              initial: 'sum', inline: true,
+            });
+            c.classList.add('card-from');
+            var aiBarEl3 = w2.querySelector('.para-ai-bar');
+            if (aiBarEl3 && aiBarEl3.nextSibling) w2.insertBefore(c, aiBarEl3.nextSibling);
+            else w2.insertBefore(c, w2.firstChild);
+          };
+        })(currentBidx, wrap);
+
         aiBar.appendChild(sumBtn2);
         aiBar.appendChild(untilBtn2);
+        aiBar.appendChild(fromBtn2);
         // Prepend the AI bar so it sits above the paragraph text.
         wrap.insertBefore(aiBar, wrap.firstChild);
 
@@ -1609,15 +1660,29 @@ function buildFavsList() {
 function updateParaNav() {
   var upBtn = document.getElementById('para-up-btn');
   var dnBtn = document.getElementById('para-dn-btn');
+  var endBtn = document.getElementById('para-end-btn');
   if (!upBtn || !dnBtn) return;
   var wraps = document.querySelectorAll('#content-inner .para-wrap');
-  if (!wraps.length) { upBtn.disabled = true; dnBtn.disabled = true; return; }
-  if (!lastActiveWrap) { upBtn.disabled = true; dnBtn.disabled = false; return; }
+  if (!wraps.length) {
+    upBtn.disabled = true; dnBtn.disabled = true;
+    if (endBtn) endBtn.disabled = true;
+    return;
+  }
+  if (!lastActiveWrap) {
+    upBtn.disabled = true; dnBtn.disabled = false;
+    if (endBtn) endBtn.disabled = false;
+    return;
+  }
   var arr = Array.prototype.slice.call(wraps);
   var idx = arr.indexOf(lastActiveWrap);
-  if (idx === -1) { upBtn.disabled = true; dnBtn.disabled = false; return; }
+  if (idx === -1) {
+    upBtn.disabled = true; dnBtn.disabled = false;
+    if (endBtn) endBtn.disabled = false;
+    return;
+  }
   upBtn.disabled = (idx === 0);
   dnBtn.disabled = (idx === arr.length - 1);
+  if (endBtn) endBtn.disabled = (idx === arr.length - 1);
 }
 
 function paraNavGo(dir) {
@@ -1630,6 +1695,10 @@ function paraNavGo(dir) {
   var target = arr[next];
   stopAllTts();
   setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
+  if ((cfg.paraNavMode || 'focus') === 'tts') {
+    var blk = target.querySelector('p, blockquote');
+    speakWrap(target, blk);
+  }
 }
 
 // ── Floating highlight button ─────────────────────────────────────────────────
@@ -1941,6 +2010,17 @@ document.addEventListener('DOMContentLoaded', function () {
   // ── Para-nav buttons ──
   document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
   document.getElementById('para-dn-btn').onclick = function () { paraNavGo(1); };
+  document.getElementById('para-end-btn').onclick = function () {
+    var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
+    if (!wraps.length) return;
+    var last = wraps[wraps.length - 1];
+    stopAllTts();
+    setParaFocus(last, chIdx, parseInt(last.dataset.bidx, 10));
+    if ((cfg.paraNavMode || 'focus') === 'tts') {
+      var blk = last.querySelector('p, blockquote');
+      speakWrap(last, blk);
+    }
+  };
 
   // ── Sidebar tabs ──
   var SIDEBAR_TABS = [
@@ -1994,12 +2074,14 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
 
-    // Arrow keys — scroll chapter content
+    // Arrow keys — navigate paragraphs (TTS mode) or scroll (focus mode)
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      var cc2 = document.getElementById('chapter-content');
-      if (cc2) {
-        e.preventDefault();
-        cc2.scrollBy({ top: e.key === 'ArrowDown' ? 80 : -80, behavior: 'smooth' });
+      e.preventDefault();
+      if ((cfg.paraNavMode || 'focus') === 'tts') {
+        paraNavGo(e.key === 'ArrowDown' ? 1 : -1);
+      } else {
+        var cc2 = document.getElementById('chapter-content');
+        if (cc2) cc2.scrollBy({ top: e.key === 'ArrowDown' ? 80 : -80, behavior: 'smooth' });
       }
     }
   });
