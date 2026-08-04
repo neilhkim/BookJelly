@@ -11,12 +11,14 @@
   --bg: #0f1115; --bg2: #161a21; --card: #1b2029; --line: #2b3340;
   --text: #e6e9ef; --dim: #97a1b2; --faint: #6b7688;
   --accent: #6ea8fe; --accent-dim: #2b4a7d; --fav: #f7c948; --read: #4ade80;
+  --tts: #c084fc; --tts-dim: #4a2070;
   --sh: 0 4px 20px rgba(0,0,0,.5);
 }
 [data-theme=light] {
   --bg: #f6f7f9; --bg2: #eceff3; --card: #fff; --line: #d7dde6;
   --text: #17191d; --dim: #5a6472; --faint: #8a94a3;
   --accent: #2563eb; --accent-dim: #b6cdfb; --fav: #b07800; --read: #16a34a;
+  --tts: #9333ea; --tts-dim: #e9d5ff;
   --sh: 0 4px 14px rgba(20,30,50,.12);
 }
 html, body { height: 100%; }
@@ -123,14 +125,6 @@ select, input[type=text], input[type=password] {
 #reader { flex: 1; display: none; flex-direction: column; min-height: 0; }
 
 /* ── Bookmark banner ── */
-#bm-banner {
-  display: none; align-items: center; gap: 10px;
-  padding: 8px 16px; background: color-mix(in srgb, var(--accent-dim) 50%, var(--bg2));
-  border-bottom: 1px solid var(--accent-dim); font-size: 13px; flex: 0 0 auto;
-}
-#bm-banner.show { display: flex; }
-#bm-banner button { font-size: 12px; padding: 3px 10px; }
-#bm-banner .bm-dismiss { color: var(--faint); border-color: transparent; margin-left: auto; }
 
 #chapter-content {
   flex: 1; overflow-y: auto; padding: 24px 28px 56px;
@@ -178,15 +172,15 @@ select, input[type=text], input[type=password] {
 .para-actions button.has-note { color: var(--fav); border-color: var(--fav); }
 .para-wrap.prose { cursor: pointer; }
 .para-wrap.speaking {
-  border-left: 4px solid var(--accent); padding-left: 8px;
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-left: 4px solid var(--tts); padding-left: 8px;
+  background: color-mix(in srgb, var(--tts) 22%, transparent);
   border-radius: 0 6px 6px 0;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tts) 30%, transparent);
   animation: speaking-pulse 1.8s ease-in-out infinite;
 }
 @keyframes speaking-pulse {
-  0%, 100% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-  50% { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  0%, 100% { background: color-mix(in srgb, var(--tts) 22%, transparent); }
+  50% { background: color-mix(in srgb, var(--tts) 35%, transparent); }
 }
 /* ── Read-by-eye state ── */
 .para-wrap.para-read {
@@ -197,22 +191,44 @@ select, input[type=text], input[type=password] {
   border-radius: 0 5px 5px 0;
 }
 .para-wrap.para-read:hover { opacity: .85; }
-.para-wrap.speaking.para-read { opacity: 1; border-left-color: var(--accent); }
+.para-wrap.speaking.para-read { opacity: 1; border-left-color: var(--tts); }
 
-/* read-check button — always visible so it is discoverable */
-.read-check-btn {
-  position: absolute; top: 4px; right: 4px;
-  width: 24px; height: 24px; padding: 0;
-  font-size: 13px; border-radius: 50%;
-  border: 1px solid var(--line); color: var(--faint);
-  opacity: .4;
-  transition: opacity .15s, color .15s, background .15s, border-color .15s;
-  display: flex; align-items: center; justify-content: center;
-  z-index: 5; cursor: pointer; background: var(--bg2);
-  line-height: 1; min-height: unset;
+/* ── Para AI bar (always-visible, top of each paragraph) ── */
+.para-ai-bar {
+  display: flex; gap: 5px; align-items: center; flex-wrap: wrap;
+  padding: 4px 8px 5px;
+  background: color-mix(in srgb, var(--read) 8%, var(--bg2));
+  border-radius: 7px 7px 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--read) 22%, var(--line));
+  margin-bottom: 2px;
 }
-.para-wrap:hover .read-check-btn { opacity: .9; }
-.read-check-btn:hover { color: var(--read); border-color: var(--read); }
+.para-ai-bar .ai-sum-btn {
+  font-size: 12px; padding: 3px 11px; border-radius: 5px;
+  background: color-mix(in srgb, var(--read) 18%, var(--bg2));
+  border-color: var(--read); color: var(--read); font-weight: 600;
+}
+.para-ai-bar .ai-sum-btn:hover:not(:disabled) {
+  background: var(--read); color: var(--bg); border-color: var(--read);
+}
+.para-ai-bar .ai-until-btn {
+  font-size: 11px; padding: 2px 8px; border-radius: 5px; color: var(--dim);
+}
+.para-ai-bar .ai-until-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-dim); }
+
+/* read-check button — bottom-right of the paragraph */
+.read-check-btn {
+  position: absolute; bottom: 4px; right: 4px;
+  width: 28px; height: 28px; padding: 0;
+  font-size: 14px; border-radius: 50%;
+  border: 2px solid var(--read); color: var(--read);
+  opacity: .55;
+  transition: opacity .15s, color .15s, background .15s, border-color .15s, transform .1s;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 5; cursor: pointer; background: color-mix(in srgb, var(--read) 12%, var(--bg2));
+  line-height: 1; min-height: unset; font-weight: 700;
+}
+.para-wrap:hover .read-check-btn { opacity: 1; transform: scale(1.1); }
+.read-check-btn:hover { color: var(--bg); background: var(--read); border-color: var(--read); }
 .para-wrap.para-read .read-check-btn {
   opacity: 1; color: #fff; border-color: var(--read);
   background: var(--read);
@@ -222,11 +238,25 @@ select, input[type=text], input[type=password] {
   background: color-mix(in srgb, var(--fav) 10%, transparent);
   border-radius: 0 5px 5px 0;
 }
-.para-wrap.para-hl.speaking { border-left-color: var(--accent); }
+.para-wrap.para-hl.speaking { border-left-color: var(--tts); }
+.para-wrap.para-focused {
+  border-left: 4px solid var(--accent); padding-left: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 0 5px 5px 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.para-wrap.para-focused.para-read { opacity: 1; }
+.para-wrap.tts-initiated {
+  border-left: 3px solid color-mix(in srgb, var(--tts) 60%, transparent);
+  padding-left: 8px;
+  background: color-mix(in srgb, var(--tts) 10%, transparent);
+  border-radius: 0 5px 5px 0;
+}
+.para-wrap.tts-initiated.speaking { border-left-width: 4px; border-left-color: var(--tts); }
 .ai-result {
   background: color-mix(in srgb, var(--accent-dim) 25%, var(--bg2));
   border-left: 3px solid var(--accent-dim); border-radius: 0 7px 7px 0;
-  padding: 9px 13px; font-size: 15px; color: var(--dim); line-height: 1.75; margin: 2px 0 10px;
+  padding: 9px 13px; font-size: 13px; color: var(--dim); line-height: 1.65; margin: 2px 0 10px;
   cursor: pointer;
 }
 .ai-result:hover { background: color-mix(in srgb, var(--accent-dim) 40%, var(--bg2)); }
@@ -271,6 +301,59 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 .sum-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .sum-bar button { font-size: 12px; padding: 4px 12px; color: var(--accent); border-color: var(--accent-dim); }
 
+/* ── LLM card (chapter summary + paragraph cards) ── */
+.llm-card {
+  background: color-mix(in srgb, var(--accent-dim) 18%, var(--bg2));
+  border: 1px solid var(--accent-dim); border-radius: 9px;
+  padding: 8px 12px 10px; margin: 4px 0 18px;
+}
+.llm-card.card-inline { margin: 2px 0 10px; }
+.card-head {
+  display: flex; align-items: center; gap: 6px;
+  border-bottom: 1px solid var(--accent-dim); margin-bottom: 9px; padding-bottom: 2px;
+}
+.card-tabs { display: flex; gap: 3px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.card-tab {
+  font-size: 11px; padding: 2px 9px 3px; border-radius: 5px 5px 0 0;
+  border: 1px solid transparent; border-bottom: none; color: var(--faint);
+  background: none; margin-bottom: -3px;
+}
+.card-tab:hover:not(:disabled) { color: var(--text); background: none; border-color: transparent; }
+.card-tab.active {
+  color: var(--accent); border-color: var(--accent-dim);
+  background: color-mix(in srgb, var(--accent-dim) 30%, var(--bg2));
+}
+.card-bm {
+  flex: 0 0 auto; font-size: 12px; padding: 2px 7px; border-radius: 5px;
+  border-color: transparent; opacity: .45; filter: grayscale(1);
+}
+.card-bm:hover:not(:disabled) { opacity: .9; background: none; }
+.card-bm.on { opacity: 1; filter: none; border-color: var(--fav); }
+.card-body {
+  font-size: 13px; color: var(--dim); line-height: 1.65;
+  cursor: pointer; user-select: none; white-space: pre-wrap;
+}
+.card-body:hover { color: var(--text); }
+.llm-card.tts-initiated .card-body { color: var(--accent); font-style: italic; }
+.card-actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 9px; }
+.card-actions button {
+  font-size: 11px; padding: 2px 8px;
+  color: var(--accent); border-color: var(--accent-dim);
+  border-radius: 5px; cursor: pointer;
+}
+.card-actions button.cur { background: var(--accent-dim); color: var(--text); }
+
+/* ── Bookmarked-card list ── */
+.bm-item { position: relative; padding: 9px 30px 9px 12px; border-bottom: 1px solid var(--line); font-size: 13px; cursor: pointer; line-height: 1.5; }
+.bm-item:hover { background: var(--card); }
+.bm-item .bm-meta { font-size: 10.5px; color: var(--faint); margin-bottom: 3px; text-transform: uppercase; letter-spacing: .05em; }
+.bm-item .bm-text { color: var(--dim); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.bm-item .bm-del {
+  position: absolute; top: 6px; right: 6px; font-size: 11px; padding: 1px 6px;
+  border-color: transparent; color: var(--faint); opacity: 0;
+}
+.bm-item:hover .bm-del { opacity: 1; }
+
 /* ── Sidebar tabs ── */
 #sidebar-tabs {
   display: flex; gap: 0; flex: 0 0 auto; border-bottom: 1px solid var(--line);
@@ -283,8 +366,9 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 .sidebar-tab:hover:not(:disabled) { background: var(--card); border-color: transparent; }
 .sidebar-tab.active { color: var(--text); border-bottom-color: var(--accent); }
 #sidebar.collapsed #sidebar-tabs { display: none; }
-#favs-panel { flex: 1; overflow-y: auto; padding: 0 0 12px; }
-#favs-panel[hidden] { display: none; }
+#favs-panel, #bms-panel { flex: 1; overflow-y: auto; padding: 0 0 12px; }
+#favs-panel[hidden], #bms-panel[hidden] { display: none; }
+.sidebar-tab { padding: 8px 4px; font-size: 11.5px; }
 .fav-item {
   padding: 9px 12px; border-bottom: 1px solid var(--line);
   font-size: 13px; cursor: pointer; line-height: 1.5;
@@ -359,11 +443,15 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
     <div id="sidebar">
       <div id="sidebar-tabs">
         <button class="sidebar-tab active" id="tab-toc">Contents</button>
-        <button class="sidebar-tab" id="tab-favs">★ Favorites</button>
+        <button class="sidebar-tab" id="tab-favs">★ Favs</button>
+        <button class="sidebar-tab" id="tab-bms">🔖 Cards</button>
       </div>
       <ul id="toc-list"></ul>
       <div id="favs-panel" hidden>
         <div id="favs-list"></div>
+      </div>
+      <div id="bms-panel" hidden>
+        <div id="bms-list"></div>
       </div>
     </div>
     <div id="overlay"></div>
@@ -379,11 +467,6 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
       </div>
 
       <div id="reader">
-        <div id="bm-banner">
-          <span>📍 You have a saved place in this book.</span>
-          <button id="bm-return-btn">Return to it</button>
-          <button class="bm-dismiss" id="bm-dismiss-btn">✕</button>
-        </div>
         <div id="chapter-content">
           <div id="content-inner"></div>
         </div>
@@ -456,6 +539,23 @@ var ttsIsPaused = false;
 var lastActiveWrap = null;
 var lastActiveCi = -1;
 var lastActiveBidx = -1;
+var focusedWrap = null;
+
+function clearParaFocus() {
+  if (focusedWrap) { focusedWrap.classList.remove('para-focused'); focusedWrap = null; }
+  document.querySelectorAll('.para-wrap.para-focused').forEach(function (w) { w.classList.remove('para-focused'); });
+}
+
+function setParaFocus(wrap, ci, bidx) {
+  clearParaFocus();
+  focusedWrap = wrap;
+  wrap.classList.add('para-focused');
+  lastActiveWrap = wrap;
+  lastActiveCi = ci;
+  lastActiveBidx = bidx;
+  updateParaNav();
+  scrollElToTop(wrap, true);
+}
 
 // ── Per-book storage ──────────────────────────────────────────────────────────
 function getBookData() {
@@ -503,13 +603,34 @@ function playB64(b64) {
   for (var i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
   return playBlob(new Blob([arr], { type: 'audio/mpeg' }));
 }
-function speakWrap(wrap, textEl) {
-  if (currentSpeakingWrap === wrap) {
-    stopAudio(); wrap.classList.remove('speaking', 'paused'); currentSpeakingWrap = null; return;
-  }
-  if (currentSpeakingWrap) { currentSpeakingWrap.classList.remove('speaking', 'paused'); currentSpeakingWrap = null; }
+// ── Global TTS stop ──────────────────────────────────────────────────────────
+// Registry of per-card cleanup functions. buildCard() pushes into this.
+var _cardTtsOff = [];
+
+function stopAllTts() {
   stopAudio();
-  wrap.classList.add('speaking'); currentSpeakingWrap = wrap;
+  clearParaFocus();
+  // Clear paragraph TTS visuals.
+  document.querySelectorAll('.para-wrap.tts-initiated').forEach(function (w) {
+    w.classList.remove('speaking', 'paused', 'tts-initiated');
+  });
+  if (currentSpeakingWrap) {
+    currentSpeakingWrap.classList.remove('speaking', 'paused', 'tts-initiated');
+    currentSpeakingWrap = null;
+  }
+  // Clear card TTS visuals.
+  document.querySelectorAll('.llm-card.tts-initiated').forEach(function (c) {
+    c.classList.remove('tts-initiated');
+  });
+  var offs = _cardTtsOff.slice(); _cardTtsOff = [];
+  offs.forEach(function (fn) { try { fn(); } catch (e) {} });
+  ttsIsPaused = false;
+}
+
+function speakWrap(wrap, textEl) {
+  if (wrap.classList.contains('tts-initiated')) { stopAllTts(); return; }
+  stopAllTts();
+  wrap.classList.add('speaking', 'tts-initiated'); currentSpeakingWrap = wrap;
   ttsSpeak((textEl || wrap).textContent)
     .then(function () {
       wrap.classList.remove('speaking', 'paused');
@@ -587,60 +708,271 @@ async function ttsSpeak(text) {
 }
 
 // ── LLM ──────────────────────────────────────────────────────────────────────
-async function llmSummarize(text, el) {
-  var p = cfg.llmProvider || 'openai';
-  var key = cfg.llmKey || '';
-  if (!key) { el.textContent = '⚠ No API key — open Settings ⚙'; return; }
-  el.textContent = 'Summarizing…';
-  try {
-    var url, headers, body;
-    if (p === 'anthropic') {
-      url = 'https://api.anthropic.com/v1/messages';
-      headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
-      body = JSON.stringify({ model: cfg.llmModel || 'claude-haiku-4-5-20251001', max_tokens: 500,
-        system: 'Summarize in 80-120 words. Plain prose, no preamble.',
-        messages: [{ role: 'user', content: text.slice(0, 8000) }] });
-    } else {
-      url = cfg.llmBase || 'https://api.openai.com/v1/chat/completions';
-      headers = { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
-      body = JSON.stringify({ model: cfg.llmModel || 'gpt-4o-mini', max_tokens: 500,
-        messages: [{ role: 'system', content: 'Summarize in 80-120 words. Plain prose, no preamble.' },
-                   { role: 'user', content: text.slice(0, 8000) }] });
-    }
-    var res = await fetch(url, { method: 'POST', headers: headers, body: body });
-    if (!res.ok) throw new Error(res.status + ': ' + await res.text());
-    var dd = await res.json();
-    el.textContent = p === 'anthropic'
-      ? (dd.content && dd.content[0] && dd.content[0].text)
-      : (dd.choices && dd.choices[0] && dd.choices[0].message && dd.choices[0].message.content);
-  } catch (e) { el.textContent = '⚠ ' + e.message; }
+// API keys are remembered per provider so switching providers keeps every key.
+var LLM_DEFAULTS = {
+  openai:    { base: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4.1-mini' },
+  anthropic: { base: 'https://api.anthropic.com/v1/messages', model: 'claude-haiku-4-5-20251001' },
+  gemini:    { base: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash' },
+  deepseek:  { base: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat' },
+  custom:    { base: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4.1-mini' },
+};
+function llmProvider() { return cfg.llmProvider || 'openai'; }
+function llmKeyFor(p) { return (cfg.llmKeys && cfg.llmKeys[p]) || ''; }
+function setLlmKey(p, v) {
+  if (!cfg.llmKeys) cfg.llmKeys = {};
+  if (v) cfg.llmKeys[p] = v; else delete cfg.llmKeys[p];
+  saveCfg();
+}
+function llmModelFor(p) { return (cfg.llmModels && cfg.llmModels[p]) || LLM_DEFAULTS[p].model; }
+function setLlmModel(p, v) {
+  if (!cfg.llmModels) cfg.llmModels = {};
+  if (v) cfg.llmModels[p] = v; else delete cfg.llmModels[p];
+  saveCfg();
+}
+// Migrate the old single-key/single-model config.
+(function migrateLlmCfg() {
+  var p = llmProvider(), changed = false;
+  if (cfg.llmKey && !llmKeyFor(p)) {
+    if (!cfg.llmKeys) cfg.llmKeys = {};
+    cfg.llmKeys[p] = cfg.llmKey; delete cfg.llmKey; changed = true;
+  }
+  if (cfg.llmModel) {
+    if (!cfg.llmModels) cfg.llmModels = {};
+    if (!cfg.llmModels[p]) cfg.llmModels[p] = cfg.llmModel;
+    delete cfg.llmModel; changed = true;
+  }
+  if (changed) saveCfg();
+})();
+
+async function llmComplete(system, user) {
+  var p = llmProvider();
+  var key = llmKeyFor(p);
+  if (!key) throw new Error('No API key for ' + p + ' — open Settings ⚙');
+  var model = llmModelFor(p);
+  var url, headers, body;
+  if (p === 'anthropic') {
+    url = LLM_DEFAULTS.anthropic.base;
+    headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json',
+                'anthropic-dangerous-direct-browser-access': 'true' };
+    body = JSON.stringify({ model: model, max_tokens: 900, system: system,
+      messages: [{ role: 'user', content: user.slice(0, 12000) }] });
+  } else {
+    url = cfg.llmBase || LLM_DEFAULTS[p].base;
+    headers = { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
+    body = JSON.stringify({ model: model, max_tokens: 900,
+      messages: [{ role: 'system', content: system },
+                 { role: 'user', content: user.slice(0, 12000) }] });
+  }
+  var res = await fetch(url, { method: 'POST', headers: headers, body: body });
+  if (!res.ok) throw new Error(res.status + ': ' + (await res.text()).slice(0, 200));
+  var dd = await res.json();
+  var out = p === 'anthropic'
+    ? (dd.content && dd.content[0] && dd.content[0].text)
+    : (dd.choices && dd.choices[0] && dd.choices[0].message && dd.choices[0].message.content);
+  return out || '(empty response)';
+}
+
+// ── LLM card ─────────────────────────────────────────────────────────────────
+// One card per source (a chapter, or a paragraph). Every task the user runs
+// becomes its own tab inside the card, so earlier results stay reachable.
+// Pressing a task's button while its tab is already active regenerates it.
+var CARD_TASKS = [
+  { k: 'sum', label: 'sum', title: 'Summary',          prompt: 'Summarize in 80-120 words. Plain prose, no preamble.' },
+  { k: 'sho', label: 'sho', title: 'Shorter',          prompt: 'Summarize in 30-50 words. Plain prose, no preamble.' },
+  { k: 'lon', label: 'lon', title: 'Longer',           prompt: 'Summarize in 200-250 words. Plain prose, no preamble.' },
+  { k: 'eli', label: 'eli', title: 'ELI5',             prompt: "Explain like I'm 5 years old in 60-100 words. Simple language, no preamble." },
+  { k: 'tra', label: 'tra', title: 'Translate EN↔KR',  prompt: 'If the text is in English summarize it in Korean (80-120 words). If it is in Korean summarize it in English (80-120 words). Plain prose, no preamble.' },
+  { k: 'bul', label: 'bul', title: 'Bullets',          prompt: 'Summarize as 4-6 bullet points. Each bullet is one sentence. No preamble.' },
+  { k: 'exa', label: 'exa', title: 'Key example',      prompt: 'Pick the single most important concrete example, illustration, case or anecdote in the text and lay it out in detail (100-180 words): what it is, the specifics, and the point it makes. Only if several examples are genuinely essential, cover up to three, each as its own short paragraph starting with a bolded-free short label and a colon. Do not summarize the whole text, and no preamble. If the text contains no example, say so in one sentence.' },
+  { k: 'exp', label: 'exp', title: 'Explain',          prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
+];
+function cardTask(k) {
+  for (var i = 0; i < CARD_TASKS.length; i++) if (CARD_TASKS[i].k === k) return CARD_TASKS[i];
+  return CARD_TASKS[0];
+}
+
+function buildCard(opts) {
+  // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline }
+  var card = document.createElement('div');
+  card.className = 'llm-card' + (opts.inline ? ' card-inline' : '');
+
+  var head = document.createElement('div'); head.className = 'card-head';
+  var tabsEl = document.createElement('div'); tabsEl.className = 'card-tabs';
+  var bmBtn = document.createElement('button');
+  bmBtn.className = 'card-bm'; bmBtn.textContent = '🔖'; bmBtn.title = 'Bookmark this card';
+  head.appendChild(tabsEl); head.appendChild(bmBtn);
+
+  var bodyEl = document.createElement('div'); bodyEl.className = 'card-body';
+  var actionsEl = document.createElement('div'); actionsEl.className = 'card-actions';
+  card.appendChild(head); card.appendChild(bodyEl); card.appendChild(actionsEl);
+
+  var tabs = {};       // key -> { btn, text }
+  var actionBtns = {}; // key -> button
+  var activeKey = null;
+  var ttsOn = false;
+
+  function bmKeyOf(k) { return opts.ci + ':' + (opts.bidx == null ? 'ch' : opts.bidx) + ':' + k; }
+
+  function syncBm() {
+    var on = activeKey && findCardBm(bmKeyOf(activeKey)) !== -1;
+    bmBtn.classList.toggle('on', !!on);
+    bmBtn.disabled = !activeKey || !tabs[activeKey] || !tabs[activeKey].text;
+  }
+
+  function show(k) {
+    activeKey = k;
+    Object.keys(tabs).forEach(function (t) { tabs[t].btn.classList.toggle('active', t === k); });
+    Object.keys(actionBtns).forEach(function (t) { actionBtns[t].classList.toggle('cur', t === k); });
+    bodyEl.textContent = tabs[k].text || tabs[k].pending || '';
+    syncBm();
+  }
+
+  function ensureTab(k) {
+    if (tabs[k]) return tabs[k];
+    var t = cardTask(k);
+    var btn = document.createElement('button');
+    btn.className = 'card-tab'; btn.textContent = t.label; btn.title = t.title;
+    btn.onclick = function () { if (activeKey !== k) show(k); };
+    tabsEl.appendChild(btn);
+    tabs[k] = { btn: btn, text: '', pending: '' };
+    return tabs[k];
+  }
+
+  function run(k) {
+    var t = cardTask(k);
+    var tab = ensureTab(k);
+    tab.pending = 'Thinking…';
+    show(k);
+    var src = opts.getText();
+    llmComplete(t.prompt, src)
+      .then(function (out) {
+        tab.text = out; tab.pending = '';
+        if (activeKey === k) { bodyEl.textContent = out; syncBm(); }
+      })
+      .catch(function (e) {
+        tab.text = ''; tab.pending = '⚠ ' + e.message;
+        if (activeKey === k) { bodyEl.textContent = tab.pending; syncBm(); }
+      });
+  }
+
+  // Task buttons: new tab → generate; existing inactive tab → switch;
+  // existing active tab → regenerate.
+  (opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'exa']).forEach(function (k) {
+    var t = cardTask(k);
+    var b = document.createElement('button');
+    b.textContent = t.label;
+    b.title = t.title + ' — press again on its tab to regenerate';
+    b.onclick = function () {
+      if (!tabs[k]) run(k);
+      else if (activeKey !== k) show(k);
+      else run(k);
+    };
+    actionBtns[k] = b;
+    actionsEl.appendChild(b);
+  });
+
+  // Click card text → TTS (toggle).
+  bodyEl.onclick = function (e) {
+    e.stopPropagation();
+    var txt = activeKey && tabs[activeKey] && tabs[activeKey].text;
+    if (!txt) return;
+    if (ttsOn) { stopAllTts(); return; }
+    stopAllTts();
+    card.classList.add('tts-initiated'); ttsOn = true;
+    _cardTtsOff.push(function () { ttsOn = false; });
+    ttsSpeak(txt).catch(function () {});
+  };
+
+  bmBtn.onclick = function (e) {
+    e.stopPropagation();
+    if (!activeKey || !tabs[activeKey] || !tabs[activeKey].text) return;
+    toggleCardBm({
+      id: bmKeyOf(activeKey), ci: opts.ci, bidx: opts.bidx == null ? null : opts.bidx,
+      task: activeKey, srcLabel: opts.srcLabel || '', text: tabs[activeKey].text,
+    });
+    syncBm();
+    if (!document.getElementById('bms-panel').hidden) buildBmsList();
+  };
+
+  card.__runTask = run;
+  if (opts.initial) run(opts.initial);
+  syncBm();
+  return card;
+}
+
+// ── Bookmarked cards ─────────────────────────────────────────────────────────
+function getCardBms() { var d = getBookData(); return d.cardBms || []; }
+function findCardBm(id) {
+  var arr = getCardBms();
+  for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return i;
+  return -1;
+}
+function toggleCardBm(entry) {
+  var d = getBookData();
+  if (!d.cardBms) d.cardBms = [];
+  var idx = -1;
+  for (var i = 0; i < d.cardBms.length; i++) if (d.cardBms[i].id === entry.id) idx = i;
+  if (idx !== -1) d.cardBms.splice(idx, 1); else d.cardBms.push(entry);
+  saveBookData(d);
+}
+function removeCardBm(id) {
+  var d = getBookData();
+  if (!d.cardBms) return;
+  for (var i = 0; i < d.cardBms.length; i++) {
+    if (d.cardBms[i].id === id) { d.cardBms.splice(i, 1); break; }
+  }
+  saveBookData(d);
+}
+function buildBmsList() {
+  var list = document.getElementById('bms-list');
+  if (!list) return;
+  list.innerHTML = '';
+  var arr = book ? getCardBms() : [];
+  if (!arr.length) {
+    list.innerHTML = '<div class="fav-empty">No bookmarked cards yet.<br>Press 🔖 on any AI card to keep it.</div>';
+    return;
+  }
+  arr.forEach(function (it) {
+    var ch = book.chapters[it.ci];
+    var chTitle = (ch && ch.title) || ('Chapter ' + (it.ci + 1));
+    var div = document.createElement('div');
+    div.className = 'bm-item';
+    div.innerHTML = '<div class="bm-meta">' + escHtml(cardTask(it.task).title) + ' · ' + escHtml(chTitle) + '</div>'
+      + '<div class="bm-text">' + escHtml(it.text) + '</div>'
+      + '<button class="bm-del" title="Remove">✕</button>';
+    div.querySelector('.bm-del').onclick = function (e) {
+      e.stopPropagation(); removeCardBm(it.id); buildBmsList();
+    };
+    div.onclick = function () {
+      var jump = function () {
+        if (it.bidx == null) { document.getElementById('chapter-content').scrollTop = 0; return; }
+        // 'sum-until-here' cards store their index as 'u<bidx>'.
+        var bi = String(it.bidx).replace(/^u/, '');
+        var w = document.querySelector('#content-inner [data-bidx="' + bi + '"]');
+        if (w) scrollElToTop(w, true);
+      };
+      if (it.ci === chIdx) jump(); else { goChapter(it.ci); setTimeout(jump, 120); }
+      if (window.innerWidth <= 680) closeSidebar();
+    };
+    list.appendChild(div);
+  });
+}
+
+// Align an element's top with the top of the scrolling reader area (which
+// already sits below the toolbar), instead of scrollIntoView's viewport math.
+function scrollElToTop(el, smooth) {
+  var cc = document.getElementById('chapter-content');
+  if (!cc || !el) return;
+  var delta = el.getBoundingClientRect().top - cc.getBoundingClientRect().top;
+  var top = Math.max(0, cc.scrollTop + delta - 10);
+  if (smooth) cc.scrollTo({ top: top, behavior: 'smooth' }); else cc.scrollTop = top;
 }
 
 async function llmFun(text, el) {
-  var p = cfg.llmProvider || 'openai';
-  var key = cfg.llmKey || '';
-  if (!key) { el.textContent = '⚠ No API key — open Settings ⚙'; return; }
   el.textContent = '🎉 Brewing chaos…';
   var sys = 'You are a hilariously caffeinated literary comedian. Take the chapter and rewrite its core ideas as a wildly entertaining, witty, punchy roast — jokes, absurd analogies, pop culture references, dramatic exaggerations. 100-150 words. No boring summaries. Make them laugh and wake up.';
   try {
-    var url, headers, body;
-    if (p === 'anthropic') {
-      url = 'https://api.anthropic.com/v1/messages';
-      headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
-      body = JSON.stringify({ model: cfg.llmModel || 'claude-haiku-4-5-20251001', max_tokens: 600,
-        system: sys, messages: [{ role: 'user', content: text.slice(0, 8000) }] });
-    } else {
-      url = cfg.llmBase || 'https://api.openai.com/v1/chat/completions';
-      headers = { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
-      body = JSON.stringify({ model: cfg.llmModel || 'gpt-4o-mini', max_tokens: 600,
-        messages: [{ role: 'system', content: sys }, { role: 'user', content: text.slice(0, 8000) }] });
-    }
-    var res = await fetch(url, { method: 'POST', headers: headers, body: body });
-    if (!res.ok) throw new Error(res.status + ': ' + await res.text());
-    var dd = await res.json();
-    el.textContent = p === 'anthropic'
-      ? (dd.content && dd.content[0] && dd.content[0].text)
-      : (dd.choices && dd.choices[0] && dd.choices[0].message && dd.choices[0].message.content);
+    el.textContent = await llmComplete(sys, text.slice(0, 8000));
   } catch (e) { el.textContent = '⚠ ' + e.message; }
 }
 
@@ -757,16 +1089,12 @@ function initBook(b) {
   bookKey = 'bj3_book_' + (b.title + b.creator).replace(/[^a-zA-Z0-9]/g, '_').slice(0, 48);
   document.getElementById('bm-btn').style.display = '';
   var d = getBookData();
-  if (d.bookmark != null) {
-    document.getElementById('bm-banner').classList.add('show');
-  }
 }
 
 function saveBookmark() {
   var d = getBookData();
   d.bookmark = { chIdx: chIdx, scrollTop: document.getElementById('chapter-content').scrollTop };
   saveBookData(d);
-  document.getElementById('bm-banner').classList.add('show');
   // flash the button
   var btn = document.getElementById('bm-btn');
   btn.textContent = '✓';
@@ -781,7 +1109,6 @@ function returnToBookmark() {
   setTimeout(function () {
     document.getElementById('chapter-content').scrollTop = savedScroll;
   }, 60);
-  document.getElementById('bm-banner').classList.remove('show');
 }
 
 // Auto-update bookmark scroll position when already set
@@ -966,8 +1293,8 @@ function renderBook(b) {
 
 // ── Render chapter ────────────────────────────────────────────────────────────
 function goChapter(i, skipScrollReset) {
-  stopAudio();
-  if (currentSpeakingWrap) { currentSpeakingWrap.classList.remove('speaking', 'paused'); currentSpeakingWrap = null; }
+  stopAllTts();
+  clearParaFocus();
   lastActiveWrap = null; lastActiveCi = -1; lastActiveBidx = -1;
   updateParaNav();
   chIdx = i;
@@ -989,13 +1316,16 @@ function goChapter(i, skipScrollReset) {
   sumBtn.textContent = '✦ Summarize chapter';
   sumBtn.onclick = function () {
     sumBtn.disabled = true;
-    var el = document.createElement('div'); el.className = 'ai-result';
-    el.title = 'Click to read aloud';
-    el.addEventListener('click', function () { ttsSpeak(el.textContent); });
-    sumBar.appendChild(el);
     var texts = [];
     ch.body.querySelectorAll('p').forEach(function (p) { if (p.textContent.trim()) texts.push(p.textContent.trim()); });
-    llmSummarize(texts.join('\n\n'), el).catch(function () {});
+    var chapterText = texts.join('\n\n');
+    var card = buildCard({
+      getText: function () { return chapterText; },
+      ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
+      buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+      initial: 'sum',
+    });
+    sumBar.after(card);
   };
   sumBar.appendChild(sumBtn);
   var funBtn = document.createElement('button');
@@ -1059,82 +1389,75 @@ function goChapter(i, skipScrollReset) {
             clearTimeout(lpTimer);
             if (longPressed) return;
             if (Math.abs(e.clientX - pStart.x) > 5 || Math.abs(e.clientY - pStart.y) > 5) return;
-            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.ai-result') || e.target.closest('mark') || e.target.closest('.read-check-btn')) return;
+            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn')) return;
             var sel = window.getSelection();
             if (sel && sel.toString().trim().length > 1) return;
 
-            if (currentSpeakingWrap === capturedWrap) {
-              // Same paragraph: stop TTS and restore visual — no other function
-              stopAudio();
-              capturedWrap.classList.remove('speaking', 'paused');
-              currentSpeakingWrap = null;
+            // If currently speaking, stop TTS
+            if (capturedWrap.classList.contains('speaking')) {
+              stopAllTts(); return;
+            }
+
+            // If already focused, start TTS
+            if (capturedWrap.classList.contains('para-focused')) {
+              clearParaFocus();
+              lastActiveWrap = capturedWrap;
+              lastActiveCi = i;
+              lastActiveBidx = capturedBidx;
+              updateParaNav();
+              capturedWrap.classList.add('speaking', 'tts-initiated');
+              currentSpeakingWrap = capturedWrap;
+              ttsSpeak(capturedBlk.textContent)
+                .then(function () {
+                  capturedWrap.classList.remove('speaking', 'paused');
+                  if (currentSpeakingWrap === capturedWrap) currentSpeakingWrap = null;
+                  ttsIsPaused = false;
+                })
+                .catch(function () {
+                  capturedWrap.classList.remove('speaking', 'paused');
+                  if (currentSpeakingWrap === capturedWrap) currentSpeakingWrap = null;
+                  ttsIsPaused = false;
+                });
               return;
             }
 
-            // Different paragraph — stop current, start new
-            if (currentSpeakingWrap) {
-              currentSpeakingWrap.classList.remove('speaking', 'paused');
-              currentSpeakingWrap = null;
-            }
-            stopAudio();
-
-            // Track last active paragraph for Enter shortcut
-            lastActiveWrap = capturedWrap;
-            lastActiveCi = i;
-            lastActiveBidx = capturedBidx;
-            updateParaNav();
-
-            // Start TTS (read state managed separately via ✓ button)
-            capturedWrap.classList.add('speaking');
-            currentSpeakingWrap = capturedWrap;
-            ttsSpeak(capturedBlk.textContent)
-              .then(function () {
-                capturedWrap.classList.remove('speaking', 'paused');
-                if (currentSpeakingWrap === capturedWrap) currentSpeakingWrap = null;
-                ttsIsPaused = false;
-              })
-              .catch(function () {
-                capturedWrap.classList.remove('speaking', 'paused');
-                if (currentSpeakingWrap === capturedWrap) currentSpeakingWrap = null;
-                ttsIsPaused = false;
-              });
+            // First click: stop any TTS, focus this card
+            stopAllTts();
+            setParaFocus(capturedWrap, i, capturedBidx);
           });
         })(blk, wrap, currentBidx);
 
-        // ── Hover actions ──────────────────────────────────────────────────
-        var actions = document.createElement('div');
-        actions.className = 'para-actions';
+        // ── AI bar (always visible, above paragraph text) ─────────────────
+        var aiBar = document.createElement('div');
+        aiBar.className = 'para-ai-bar';
 
-        var aiBtn = document.createElement('button');
-        aiBtn.textContent = '✦ Summarize';
-        (function (b2, w) {
-          aiBtn.onclick = function () {
-            var slot = w.querySelector('.explain-result');
-            if (slot) { slot.remove(); aiBtn.disabled = false; return; }
-            slot = document.createElement('div'); slot.className = 'ai-result explain-result';
-            slot.title = 'Click to read aloud';
-            slot.addEventListener('click', function () { ttsSpeak(slot.textContent); });
-            w.appendChild(slot);
-            aiBtn.disabled = true;
-            llmSummarize(b2.textContent, slot)
-              .then(function () { aiBtn.disabled = false; })
-              .catch(function () { aiBtn.disabled = false; });
+        var sumBtn2 = document.createElement('button');
+        sumBtn2.className = 'ai-sum-btn';
+        sumBtn2.textContent = '✦ Summarize';
+        (function (b2, w, capturedBidx) {
+          sumBtn2.onclick = function (e) {
+            e.stopPropagation();
+            var existing = w.querySelector('.card-para');
+            if (existing) { existing.remove(); return; }
+            var c = buildCard({
+              getText: function () { return b2.textContent; },
+              ci: i, bidx: capturedBidx, srcLabel: 'paragraph',
+              buttons: ['sum', 'exp', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+              initial: 'sum', inline: true,
+            });
+            c.classList.add('card-para');
+            // Insert card above paragraph text, right after the ai-bar
+            var aiBarEl = w.querySelector('.para-ai-bar');
+            if (aiBarEl && aiBarEl.nextSibling) w.insertBefore(c, aiBarEl.nextSibling);
+            else w.insertBefore(c, w.firstChild);
           };
-        })(blk, wrap);
+        })(blk, wrap, currentBidx);
 
-        var sumUntilBtn = document.createElement('button');
-        sumUntilBtn.textContent = '✦ Sum. until here';
+        var untilBtn2 = document.createElement('button');
+        untilBtn2.className = 'ai-until-btn';
+        untilBtn2.textContent = 'sum. until here';
         (function (capturedBidx, w) {
-          sumUntilBtn.onclick = function () {
-            var existing = w.querySelector('.sum-until-result');
-            if (existing) { existing.remove(); sumUntilBtn.disabled = false; return; }
-            var slot = document.createElement('div');
-            slot.className = 'ai-result sum-until-result';
-            slot.title = 'Click to read aloud';
-            slot.addEventListener('click', function () { ttsSpeak(slot.textContent); });
-            w.appendChild(slot);
-            sumUntilBtn.disabled = true;
-            // Collect all paragraphs in this chapter up to and including this one
+          function textUntilHere() {
             var allWraps = document.querySelectorAll('#content-inner .para-wrap');
             var texts = [];
             for (var wi = 0; wi < allWraps.length; wi++) {
@@ -1143,28 +1466,45 @@ function goChapter(i, skipScrollReset) {
               if (p && p.textContent.trim()) texts.push(p.textContent.trim());
               if (parseInt(aw.dataset.bidx, 10) === capturedBidx) break;
             }
-            var combined = texts.join('\n\n');
             var chTitle = (book && book.chapters[chIdx] && book.chapters[chIdx].title) || 'this chapter';
-            var llmText = 'Summarize the following excerpt from the chapter titled "' + chTitle +
-              '" in 80–150 words. This covers only what has been read so far.\n\n' +
-              '--- BEGIN EXCERPT ---\n' + combined.slice(0, 8000) + '\n--- END EXCERPT ---';
-            llmSummarize(llmText, slot)
-              .then(function () { sumUntilBtn.disabled = false; })
-              .catch(function () { sumUntilBtn.disabled = false; });
+            return 'The following is an excerpt from the chapter titled "' + chTitle +
+              '", covering only what has been read so far.\n\n' +
+              '--- BEGIN EXCERPT ---\n' + texts.join('\n\n').slice(0, 10000) + '\n--- END EXCERPT ---';
+          }
+          untilBtn2.onclick = function (e) {
+            e.stopPropagation();
+            var existing = w.querySelector('.card-until');
+            if (existing) { existing.remove(); return; }
+            var c = buildCard({
+              getText: textUntilHere,
+              ci: i, bidx: 'u' + capturedBidx, srcLabel: 'read so far',
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+              initial: 'sum', inline: true,
+            });
+            c.classList.add('card-until');
+            var aiBarEl2 = w.querySelector('.para-ai-bar');
+            if (aiBarEl2 && aiBarEl2.nextSibling) w.insertBefore(c, aiBarEl2.nextSibling);
+            else w.insertBefore(c, w.firstChild);
           };
         })(currentBidx, wrap);
 
+        aiBar.appendChild(sumBtn2);
+        aiBar.appendChild(untilBtn2);
+        // Prepend the AI bar so it sits above the paragraph text.
+        wrap.insertBefore(aiBar, wrap.firstChild);
+
+        // ── Hover actions (Note only) ───────────────────────────────────────
+        var actions = document.createElement('div');
+        actions.className = 'para-actions';
+
         var noteBtn = document.createElement('button');
         noteBtn.textContent = '📝 Note';
-
-        actions.appendChild(aiBtn);
-        actions.appendChild(sumUntilBtn);
         actions.appendChild(noteBtn);
         wrap.insertBefore(actions, wrap.firstChild);
 
         attachNote(wrap, i, currentBidx, noteBtn);
 
-        // ── Eye-read check button ─────────────────────────────────────────
+        // ── Eye-read check button (bottom-right) ──────────────────────────
         var readBtn = document.createElement('button');
         readBtn.className = 'read-check-btn';
         readBtn.title = 'Mark as read by eye (Enter)';
@@ -1258,7 +1598,7 @@ function buildFavsList() {
       if (window.innerWidth <= 680) closeSidebar();
       setTimeout(function () {
         var w = document.querySelector('#content-inner [data-bidx="' + it.bidx + '"]');
-        if (w) w.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (w) scrollElToTop(w, true);
       }, 120);
     };
     list.appendChild(div);
@@ -1288,19 +1628,8 @@ function paraNavGo(dir) {
   var next = (idx === -1 && dir === 1) ? 0 : idx + dir;
   if (next < 0 || next >= arr.length) return;
   var target = arr[next];
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  lastActiveWrap = target;
-  lastActiveCi = chIdx;
-  lastActiveBidx = parseInt(target.dataset.bidx, 10);
-  updateParaNav();
-  var mode = cfg.paraNavMode || 'focus';
-  if (mode === 'tts') {
-    var textEl = target.querySelector('p, blockquote');
-    speakWrap(target, textEl);
-  } else {
-    target.classList.add('para-focus-flash');
-    setTimeout(function () { target.classList.remove('para-focus-flash'); }, 700);
-  }
+  stopAllTts();
+  setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
 }
 
 // ── Floating highlight button ─────────────────────────────────────────────────
@@ -1367,17 +1696,37 @@ function buildSettings() {
   function h(t) { var el = document.createElement('h3'); el.textContent = t; panel.appendChild(el); }
 
   h('LLM');
-  row('Provider', sel('llmProvider', [['openai','OpenAI'],['anthropic','Anthropic'],['gemini','Google Gemini'],['deepseek','DeepSeek'],['custom','Custom']], 'openai'));
-  row('API Key', inp('llmKey', 'sk-… / sk-ant-… / AIza…', 'password'));
+  // Provider select is wired manually so the key/model fields can be swapped
+  // to the newly selected provider's remembered values.
+  var provSel = document.createElement('select');
+  [['openai','OpenAI'],['anthropic','Anthropic'],['gemini','Google Gemini'],['deepseek','DeepSeek'],['custom','Custom']]
+    .forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; provSel.appendChild(op); });
+  provSel.value = llmProvider();
+  row('Provider', provSel);
+
+  var keyInp = document.createElement('input');
+  keyInp.type = 'password'; keyInp.placeholder = 'sk-… / sk-ant-… / AIza…';
+  keyInp.value = llmKeyFor(llmProvider());
+  keyInp.oninput = function () { setLlmKey(provSel.value, keyInp.value.trim()); };
+  row('API Key', keyInp, 'cfg-llm-key');
+  var keyNote = document.createElement('span');
+  keyNote.className = 'val'; keyNote.style.cssText = 'font-size:11px;flex-basis:100%';
+  document.getElementById('cfg-llm-key').appendChild(keyNote);
+  function refreshKeyNote() {
+    var have = Object.keys(cfg.llmKeys || {}).filter(function (k) { return cfg.llmKeys[k]; });
+    keyNote.textContent = have.length ? '(saved for: ' + have.join(', ') + ')' : '';
+  }
   // model datalist so user can pick or type freely
+  var modelInp;
   (function(){
     var wrap = document.createElement('div'); wrap.style.display='contents';
     var input = document.createElement('input');
-    input.value = cfg.llmModel || '';
-    input.placeholder = 'gpt-4.1-mini';
+    modelInp = input;
+    input.value = llmModelFor(llmProvider());
+    input.placeholder = LLM_DEFAULTS[llmProvider()].model;
     input.setAttribute('list','llm-models-list');
     input.style.cssText = 'flex:1;background:var(--bg2);border:1px solid var(--border);color:var(--fg);padding:4px 6px;border-radius:4px;font-size:13px';
-    input.oninput = function(){ cfg.llmModel = input.value; saveCfg(); };
+    input.oninput = function(){ setLlmModel(provSel.value, input.value.trim()); };
     var dl = document.createElement('datalist'); dl.id = 'llm-models-list';
     [
       'gpt-4.1','gpt-4.1-mini','gpt-4.1-nano','gpt-4o','gpt-4o-mini','o3','o4-mini',
@@ -1391,7 +1740,17 @@ function buildSettings() {
     var l = document.createElement('label'); l.textContent='Model';
     d.appendChild(l); d.appendChild(wrap); panel.appendChild(d);
   })();
-  row('Base URL', inp('llmBase', 'https://api.openai.com/v1/chat/completions'), 'cfg-llm-base');
+  var baseInp = inp('llmBase', 'https://api.openai.com/v1/chat/completions');
+  row('Base URL', baseInp, 'cfg-llm-base');
+  provSel.onchange = function () {
+    cfg.llmProvider = provSel.value; saveCfg();
+    keyInp.value = llmKeyFor(provSel.value);
+    modelInp.value = llmModelFor(provSel.value);
+    modelInp.placeholder = LLM_DEFAULTS[provSel.value].model;
+    baseInp.placeholder = LLM_DEFAULTS[provSel.value].base;
+    refreshKeyNote();
+    updateViz();
+  };
   h('Text-to-Speech');
   row('Provider', sel('ttsProvider', [['browser','Browser (free)'],['openai','OpenAI TTS'],['azure','Azure'],['gemini','Google TTS (Cloud / Gemini)']], 'browser'));
   row('OpenAI Key', inp('openaiKey', 'sk-…', 'password'), 'cfg-oai-key');
@@ -1468,7 +1827,8 @@ function buildSettings() {
     if (selEl) selEl.style.display = (tp === 'gemini' && gmApi === 'native') ? '' : 'none';
     if (inpEl) inpEl.style.display = (tp === 'gemini' && gmApi === 'cloud') ? '' : 'none';
   }
-  window._updateCfgViz = updateViz;
+  window._updateCfgViz = function () { updateViz(); refreshKeyNote(); };
+  refreshKeyNote();
   updateViz();
 }
 
@@ -1490,12 +1850,32 @@ async function loadFile(file) {
 function closeSidebar() { document.getElementById('sidebar').classList.remove('open'); }
 
 // ── Swipe ─────────────────────────────────────────────────────────────────────
-var swipeX = 0;
+// A chapter swipe must be long, decisively horizontal, quick, and single-finger,
+// so that a slightly-slanted vertical scroll never triggers it.
+var SWIPE_MIN_X = 110;      // px of horizontal travel required
+var SWIPE_RATIO = 2.5;      // must be this much more horizontal than vertical
+var SWIPE_MAX_Y = 45;       // absolute vertical drift allowed
+var SWIPE_MAX_MS = 700;     // slow drags are scrolls, not swipes
+var swipeX = 0, swipeY = 0, swipeT = 0, swipeOk = false;
 var cc = document.getElementById('chapter-content');
-cc.addEventListener('touchstart', function (e) { swipeX = e.changedTouches[0].clientX; }, { passive: true });
+cc.addEventListener('touchstart', function (e) {
+  swipeOk = e.touches.length === 1;
+  swipeX = e.changedTouches[0].clientX;
+  swipeY = e.changedTouches[0].clientY;
+  swipeT = e.timeStamp;
+}, { passive: true });
+cc.addEventListener('touchmove', function (e) {
+  if (e.touches.length > 1) swipeOk = false;
+}, { passive: true });
 cc.addEventListener('touchend', function (e) {
+  if (!swipeOk || !book) return;
+  swipeOk = false;
   var dx = e.changedTouches[0].clientX - swipeX;
-  if (Math.abs(dx) < 55 || !book) return;
+  var dy = e.changedTouches[0].clientY - swipeY;
+  if (e.timeStamp - swipeT > SWIPE_MAX_MS) return;
+  if (Math.abs(dx) < SWIPE_MIN_X) return;
+  if (Math.abs(dy) > SWIPE_MAX_Y) return;
+  if (Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return;
   if (dx < 0 && chIdx < book.chapters.length - 1) goChapter(chIdx + 1);
   if (dx > 0 && chIdx > 0) goChapter(chIdx - 1);
 }, { passive: true });
@@ -1533,10 +1913,6 @@ document.addEventListener('DOMContentLoaded', function () {
   };
 
   document.getElementById('bm-btn').onclick = saveBookmark;
-  document.getElementById('bm-return-btn').onclick = returnToBookmark;
-  document.getElementById('bm-dismiss-btn').onclick = function () {
-    document.getElementById('bm-banner').classList.remove('show');
-  };
 
   // Auto-reload last epub
   idbGet('lastEpub').then(function (last) {
@@ -1549,6 +1925,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function openPicker() { document.getElementById('file-in').click(); }
   document.getElementById('open-big').onclick = openPicker;
+  document.getElementById('open-btn').onclick = openPicker;
   document.getElementById('file-in').onchange = function (e) { var f = e.target.files[0]; if (f) loadFile(f); };
 
   var drop = document.getElementById('drop-screen');
@@ -1566,26 +1943,27 @@ document.addEventListener('DOMContentLoaded', function () {
   document.getElementById('para-dn-btn').onclick = function () { paraNavGo(1); };
 
   // ── Sidebar tabs ──
-  document.getElementById('tab-toc').onclick = function () {
-    document.getElementById('tab-toc').classList.add('active');
-    document.getElementById('tab-favs').classList.remove('active');
-    document.getElementById('toc-list').hidden = false;
-    document.getElementById('favs-panel').hidden = true;
-  };
-  document.getElementById('tab-favs').onclick = function () {
-    document.getElementById('tab-favs').classList.add('active');
-    document.getElementById('tab-toc').classList.remove('active');
-    document.getElementById('favs-panel').hidden = false;
-    document.getElementById('toc-list').hidden = true;
-    buildFavsList();
-  };
+  var SIDEBAR_TABS = [
+    { tab: 'tab-toc',  panel: 'toc-list',    build: null },
+    { tab: 'tab-favs', panel: 'favs-panel',  build: buildFavsList },
+    { tab: 'tab-bms',  panel: 'bms-panel',   build: buildBmsList },
+  ];
+  SIDEBAR_TABS.forEach(function (t) {
+    document.getElementById(t.tab).onclick = function () {
+      SIDEBAR_TABS.forEach(function (o) {
+        document.getElementById(o.tab).classList.toggle('active', o === t);
+        document.getElementById(o.panel).hidden = (o !== t);
+      });
+      if (t.build) t.build();
+    };
+  });
 
   // ── Global keyboard shortcuts ─────────────────────────────────────────────
   document.addEventListener('keydown', function (e) {
     var tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-    // Space — stop TTS and restore visual
+    // Space — pause/stop TTS; keep tts-initiated indicator
     if (e.key === ' ') {
       if (currentSpeakingWrap) {
         e.preventDefault();
