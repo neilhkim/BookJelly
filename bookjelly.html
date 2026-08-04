@@ -1921,10 +1921,10 @@ function closeSidebar() { document.getElementById('sidebar').classList.remove('o
 // ── Swipe ─────────────────────────────────────────────────────────────────────
 // A chapter swipe must be long, decisively horizontal, quick, and single-finger,
 // so that a slightly-slanted vertical scroll never triggers it.
-var SWIPE_MIN_X = 110;      // px of horizontal travel required
-var SWIPE_RATIO = 2.5;      // must be this much more horizontal than vertical
+var SWIPE_MIN_X = 80;       // px of horizontal travel required
+var SWIPE_RATIO = 2.1;      // must be this much more horizontal than vertical
 var SWIPE_MAX_Y = 45;       // absolute vertical drift allowed
-var SWIPE_MAX_MS = 700;     // slow drags are scrolls, not swipes
+var SWIPE_MAX_MS = 900;     // slow drags are scrolls, not swipes
 var swipeX = 0, swipeY = 0, swipeT = 0, swipeOk = false;
 var cc = document.getElementById('chapter-content');
 cc.addEventListener('touchstart', function (e) {
