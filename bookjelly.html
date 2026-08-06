@@ -250,6 +250,14 @@ select, input[type=text], input[type=password] {
   font-size: 11px; padding: 1px 8px; border-radius: 5px;
   color: var(--fav); border-color: var(--fav);
 }
+/* Floating "back" button — appears near the jumped-to paragraph, not the citation */
+#para-back-float {
+  position: fixed; z-index: 200; left: 50%; bottom: 90px; transform: translateX(-50%);
+  font-size: 12.5px; padding: 6px 14px; border-radius: 20px;
+  color: var(--fav); border: 1px solid var(--fav); background: var(--card);
+  box-shadow: var(--sh);
+}
+#para-back-float:hover { background: var(--fav); color: var(--bg); }
 
 /* read-check button — bottom-right of the paragraph */
 .read-check-btn {
@@ -942,8 +950,9 @@ var CITE_RULE = '\n\nThe source text is split into numbered paragraphs marked [#
   + 'Whenever you state something drawn from a specific paragraph, cite it inline as (#N). '
   + 'Cite only numbers that actually appear in the source.';
 
-// Flash a paragraph and offer a one-click return to where the reader was.
-function jumpToParaNum(n, backHost) {
+// Flash a paragraph and offer a one-click return to where the reader was, via
+// a floating button that appears at the jumped-to spot (not back at the citation).
+function jumpToParaNum(n) {
   var target = wrapByParaNum(n);
   if (!target) return;
   var cc = document.getElementById('chapter-content');
@@ -952,11 +961,11 @@ function jumpToParaNum(n, backHost) {
   target.classList.add('para-target');
   setTimeout(function () { target.classList.remove('para-target'); }, 2200);
   scrollElToTop(target, true);
-  if (!backHost) return;
-  var old = backHost.querySelector('.ref-back');
+
+  var old = document.getElementById('para-back-float');
   if (old) old.remove();
   var back = document.createElement('button');
-  back.className = 'ref-back';
+  back.id = 'para-back-float';
   back.textContent = '↩ back';
   back.title = 'Return to the previous scroll position';
   back.onclick = function (e) {
@@ -964,7 +973,8 @@ function jumpToParaNum(n, backHost) {
     if (cc) cc.scrollTo({ top: fromTop, behavior: 'smooth' });
     back.remove();
   };
-  backHost.appendChild(back);
+  document.body.appendChild(back);
+  setTimeout(function () { if (back.parentNode) back.remove(); }, 6000);
 }
 
 function buildCard(opts) {
@@ -1017,7 +1027,7 @@ function buildCard(opts) {
       var b = document.createElement('button');
       b.className = 'ref-chip'; b.textContent = '#' + n;
       b.title = 'Scroll to paragraph ' + n;
-      b.onclick = function (e) { e.stopPropagation(); jumpToParaNum(n, refsEl); };
+      b.onclick = function (e) { e.stopPropagation(); jumpToParaNum(n); };
       refsEl.appendChild(b);
     });
   }
