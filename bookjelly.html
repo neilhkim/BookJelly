@@ -931,6 +931,7 @@ var CARD_TASKS = [
   { k: 'exa', label: 'exa', title: 'Key example',      prompt: 'Pick the single most important concrete example, illustration, case or anecdote in the text and lay it out in detail (100-180 words): what it is, the specifics, and the point it makes. Only if several examples are genuinely essential, cover up to three, each as its own short paragraph starting with a bolded-free short label and a colon. Do not summarize the whole text, and no preamble. If the text contains no example, say so in one sentence.' },
   { k: 'exp', label: 'exp', title: 'Explain',          prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
   { k: 'fun', label: 'fun', title: 'Fun',              prompt: 'Retell this in a witty, fun, and engaging way — add a spark of humor, a surprising angle, or a vivid analogy that makes it intriguing. Keep it concise (under 80 words). No preamble.' },
+  { k: 'nov', label: 'nov', title: 'Novel',             prompt: 'Identify what in this passage is most likely to be new, surprising, or unfamiliar to an educated general reader — facts, terms, claims, or ideas they probably do not already know. Present 3-6 items as short bullets, each starting with the term or claim in bold-free plain text followed by a colon and a brief explanation. Skip anything commonly known. No preamble.' },
 ];
 function cardTask(k) {
   for (var i = 0; i < CARD_TASKS.length; i++) if (CARD_TASKS[i].k === k) return CARD_TASKS[i];
