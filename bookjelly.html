@@ -215,6 +215,42 @@ select, input[type=text], input[type=password] {
 }
 .para-ai-bar .ai-until-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-dim); }
 
+/* ── Paragraph number badge ── */
+.para-num {
+  flex: 0 0 auto; font-size: 11px; font-weight: 700; letter-spacing: .02em;
+  color: var(--faint); background: color-mix(in srgb, var(--accent-dim) 30%, var(--bg2));
+  border: 1px solid var(--line); border-radius: 5px;
+  padding: 1px 6px; font-variant-numeric: tabular-nums; user-select: none;
+}
+.para-wrap.para-focused .para-num,
+.para-wrap.speaking .para-num { color: var(--accent); border-color: var(--accent-dim); }
+/* Standalone badge for wraps with no AI bar (headings) */
+.para-num-solo { display: inline-block; margin-bottom: 3px; }
+.para-wrap.para-target {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px; border-radius: 5px;
+}
+
+/* ── Card paragraph references ── */
+.card-refs {
+  display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+  margin-top: 9px; padding-top: 8px; border-top: 1px dashed var(--accent-dim);
+}
+.card-refs .refs-label {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint);
+  margin-right: 2px;
+}
+.card-refs .ref-chip {
+  font-size: 11px; padding: 1px 8px; border-radius: 10px;
+  color: var(--accent); border-color: var(--accent-dim);
+  font-variant-numeric: tabular-nums;
+}
+.card-refs .ref-chip:hover:not(:disabled) { background: var(--accent-dim); color: var(--text); }
+.card-refs .ref-back {
+  font-size: 11px; padding: 1px 8px; border-radius: 5px;
+  color: var(--fav); border-color: var(--fav);
+}
+
 /* read-check button — bottom-right of the paragraph */
 .read-check-btn {
   position: absolute; bottom: 4px; right: 4px;
@@ -410,12 +446,15 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   width: 64px; height: 64px; font-size: 30px; font-weight: 700;
   background: var(--accent-dim); border: 2px solid var(--accent); color: var(--accent);
   box-shadow: 0 4px 18px rgba(0,0,0,.45);
+  opacity: .5; transition: opacity .15s;
 }
 #para-nav #para-up-btn:hover:not(:disabled), #para-nav #para-dn-btn:hover:not(:disabled),
 #para-nav #para-up-btn:active:not(:disabled), #para-nav #para-dn-btn:active:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 45%, var(--accent-dim));
   color: var(--accent); border-color: var(--accent);
+  opacity: 1;
 }
+#para-nav #para-up-btn:disabled, #para-nav #para-dn-btn:disabled { opacity: .22; }
 /* Stop-all-TTS button */
 #para-nav #tts-stop-btn {
   width: 40px; height: 40px; font-size: 17px;
@@ -881,8 +920,55 @@ function cardTask(k) {
   return CARD_TASKS[0];
 }
 
+// Paragraph numbers shown to the user are 1-based positions among the prose
+// paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
+function proseWraps() {
+  return Array.prototype.slice.call(document.querySelectorAll('#content-inner .para-wrap.prose'));
+}
+function wrapByParaNum(n) {
+  return document.querySelector('#content-inner .para-wrap.prose[data-pnum="' + n + '"]');
+}
+// Build the numbered source text handed to the LLM so it can cite paragraphs.
+function numberedText(wraps) {
+  var out = [];
+  wraps.forEach(function (w) {
+    var p = w.querySelector('p, blockquote, h1, h2, h3, h4, h5, h6');
+    var t = p && p.textContent.trim();
+    if (t) out.push('[#' + w.dataset.pnum + '] ' + t);
+  });
+  return out.join('\n\n');
+}
+var CITE_RULE = '\n\nThe source text is split into numbered paragraphs marked [#N]. '
+  + 'Whenever you state something drawn from a specific paragraph, cite it inline as (#N). '
+  + 'Cite only numbers that actually appear in the source.';
+
+// Flash a paragraph and offer a one-click return to where the reader was.
+function jumpToParaNum(n, backHost) {
+  var target = wrapByParaNum(n);
+  if (!target) return;
+  var cc = document.getElementById('chapter-content');
+  var fromTop = cc ? cc.scrollTop : 0;
+  document.querySelectorAll('.para-wrap.para-target').forEach(function (w) { w.classList.remove('para-target'); });
+  target.classList.add('para-target');
+  setTimeout(function () { target.classList.remove('para-target'); }, 2200);
+  scrollElToTop(target, true);
+  if (!backHost) return;
+  var old = backHost.querySelector('.ref-back');
+  if (old) old.remove();
+  var back = document.createElement('button');
+  back.className = 'ref-back';
+  back.textContent = '↩ back';
+  back.title = 'Return to the previous scroll position';
+  back.onclick = function (e) {
+    e.stopPropagation();
+    if (cc) cc.scrollTo({ top: fromTop, behavior: 'smooth' });
+    back.remove();
+  };
+  backHost.appendChild(back);
+}
+
 function buildCard(opts) {
-  // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline }
+  // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline, cites }
   var card = document.createElement('div');
   card.className = 'llm-card' + (opts.inline ? ' card-inline' : '');
 
@@ -894,7 +980,8 @@ function buildCard(opts) {
 
   var bodyEl = document.createElement('div'); bodyEl.className = 'card-body';
   var actionsEl = document.createElement('div'); actionsEl.className = 'card-actions';
-  card.appendChild(head); card.appendChild(bodyEl); card.appendChild(actionsEl);
+  var refsEl = document.createElement('div'); refsEl.className = 'card-refs'; refsEl.hidden = true;
+  card.appendChild(head); card.appendChild(bodyEl); card.appendChild(refsEl); card.appendChild(actionsEl);
 
   var tabs = {};       // key -> { btn, text }
   var actionBtns = {}; // key -> button
@@ -909,11 +996,38 @@ function buildCard(opts) {
     bmBtn.disabled = !activeKey || !tabs[activeKey] || !tabs[activeKey].text;
   }
 
+  // Pull the (#N) citations the model wrote, in first-mention order.
+  function renderRefs(text) {
+    refsEl.innerHTML = '';
+    var nums = [];
+    if (opts.cites && text) {
+      var re = /#(\d+)/g, m;
+      while ((m = re.exec(text))) {
+        var n = parseInt(m[1], 10);
+        if (nums.indexOf(n) === -1 && wrapByParaNum(n)) nums.push(n);
+      }
+      nums.sort(function (a, b) { return a - b; });
+    }
+    refsEl.hidden = !nums.length;
+    if (!nums.length) return;
+    var lbl = document.createElement('span');
+    lbl.className = 'refs-label'; lbl.textContent = 'paragraphs';
+    refsEl.appendChild(lbl);
+    nums.forEach(function (n) {
+      var b = document.createElement('button');
+      b.className = 'ref-chip'; b.textContent = '#' + n;
+      b.title = 'Scroll to paragraph ' + n;
+      b.onclick = function (e) { e.stopPropagation(); jumpToParaNum(n, refsEl); };
+      refsEl.appendChild(b);
+    });
+  }
+
   function show(k) {
     activeKey = k;
     Object.keys(tabs).forEach(function (t) { tabs[t].btn.classList.toggle('active', t === k); });
     Object.keys(actionBtns).forEach(function (t) { actionBtns[t].classList.toggle('cur', t === k); });
     bodyEl.textContent = tabs[k].text || tabs[k].pending || '';
+    renderRefs(tabs[k].text);
     syncBm();
   }
 
@@ -934,14 +1048,16 @@ function buildCard(opts) {
     tab.pending = 'Thinking…';
     show(k);
     var src = opts.getText();
-    llmComplete(typeof t.prompt === 'function' ? t.prompt(src) : t.prompt, src)
+    var sys = typeof t.prompt === 'function' ? t.prompt(src) : t.prompt;
+    if (opts.cites) sys += CITE_RULE;
+    llmComplete(sys, src)
       .then(function (out) {
         tab.text = out; tab.pending = '';
-        if (activeKey === k) { bodyEl.textContent = out; syncBm(); }
+        if (activeKey === k) { bodyEl.textContent = out; renderRefs(out); syncBm(); }
       })
       .catch(function (e) {
         tab.text = ''; tab.pending = '⚠ ' + e.message;
-        if (activeKey === k) { bodyEl.textContent = tab.pending; syncBm(); }
+        if (activeKey === k) { bodyEl.textContent = tab.pending; renderRefs(''); syncBm(); }
       });
   }
 
@@ -1416,14 +1532,11 @@ function goChapter(i, skipScrollReset) {
   sumBtn.textContent = '✦ Summarize chapter';
   sumBtn.onclick = function () {
     sumBtn.disabled = true;
-    var texts = [];
-    ch.body.querySelectorAll('p').forEach(function (p) { if (p.textContent.trim()) texts.push(p.textContent.trim()); });
-    var chapterText = texts.join('\n\n');
     var card = buildCard({
-      getText: function () { return chapterText; },
+      getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
       buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
-      initial: 'sum',
+      initial: 'sum', cites: true,
     });
     sumBar.after(card);
   };
@@ -1447,6 +1560,9 @@ function goChapter(i, skipScrollReset) {
 
   var blocks = ch.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, table, figure, img');
   var bidx = 0;
+  // Reader-facing paragraph number: 1-based, counts only prose wraps so the
+  // sequence the user sees has no gaps where images/tables were skipped.
+  var pnum = 0;
   // Paragraphs shorter than this keep TTS + navigation but drop note/summarize.
   var MIN_WORDS_FOR_TOOLS = parseInt(cfg.minParaWords, 10) || 20;
   if (!blocks.length) {
@@ -1474,6 +1590,8 @@ function goChapter(i, skipScrollReset) {
 
       if ((tag === 'p' || tag === 'blockquote' || isHeading) && paraText) {
         wrap.classList.add('prose');
+        var currentPnum = ++pnum;
+        wrap.dataset.pnum = currentPnum;
 
         // ── Click / tap → TTS ──────────────────────────────────────────────
         var pStart = { x: 0, y: 0 };
@@ -1528,6 +1646,12 @@ function goChapter(i, skipScrollReset) {
         var aiBar = document.createElement('div');
         aiBar.className = 'para-ai-bar';
 
+        var numEl = document.createElement('span');
+        numEl.className = 'para-num';
+        numEl.textContent = '#' + currentPnum;
+        numEl.title = 'Paragraph ' + currentPnum;
+        aiBar.appendChild(numEl);
+
         var sumBtn2 = document.createElement('button');
         sumBtn2.className = 'ai-sum-btn';
         sumBtn2.textContent = '✦ Summarize';
@@ -1555,18 +1679,16 @@ function goChapter(i, skipScrollReset) {
         untilBtn2.textContent = 'sum. until here';
         (function (capturedBidx, w) {
           function textUntilHere() {
-            var allWraps = document.querySelectorAll('#content-inner .para-wrap');
-            var texts = [];
-            for (var wi = 0; wi < allWraps.length; wi++) {
-              var aw = allWraps[wi];
-              var p = aw.querySelector('p, blockquote');
-              if (p && p.textContent.trim()) texts.push(p.textContent.trim());
-              if (parseInt(aw.dataset.bidx, 10) === capturedBidx) break;
+            var picked = [];
+            var all = proseWraps();
+            for (var wi = 0; wi < all.length; wi++) {
+              picked.push(all[wi]);
+              if (parseInt(all[wi].dataset.bidx, 10) === capturedBidx) break;
             }
             var chTitle = (book && book.chapters[chIdx] && book.chapters[chIdx].title) || 'this chapter';
             return 'The following is an excerpt from the chapter titled "' + chTitle +
               '", covering only what has been read so far.\n\n' +
-              '--- BEGIN EXCERPT ---\n' + texts.join('\n\n').slice(0, 10000) + '\n--- END EXCERPT ---';
+              '--- BEGIN EXCERPT ---\n' + numberedText(picked).slice(0, 10000) + '\n--- END EXCERPT ---';
           }
           untilBtn2.onclick = function (e) {
             e.stopPropagation();
@@ -1576,7 +1698,7 @@ function goChapter(i, skipScrollReset) {
               getText: textUntilHere,
               ci: i, bidx: 'u' + capturedBidx, srcLabel: 'read so far',
               buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
-              initial: 'sum', inline: true,
+              initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-until');
             var aiBarEl2 = w.querySelector('.para-ai-bar');
@@ -1590,20 +1712,16 @@ function goChapter(i, skipScrollReset) {
         fromBtn2.textContent = 'sum. from here';
         (function (capturedBidx2, w2) {
           function textFromHere() {
-            var allWraps = document.querySelectorAll('#content-inner .para-wrap');
-            var texts = [];
+            var picked = [];
             var collecting = false;
-            for (var wi = 0; wi < allWraps.length; wi++) {
-              var aw = allWraps[wi];
+            proseWraps().forEach(function (aw) {
               if (parseInt(aw.dataset.bidx, 10) === capturedBidx2) collecting = true;
-              if (!collecting) continue;
-              var p2 = aw.querySelector('p, blockquote');
-              if (p2 && p2.textContent.trim()) texts.push(p2.textContent.trim());
-            }
+              if (collecting) picked.push(aw);
+            });
             var chTitle = (book && book.chapters[chIdx] && book.chapters[chIdx].title) || 'this chapter';
             return 'The following is an excerpt from the chapter titled "' + chTitle +
               '", covering from the current position to the end of the chapter.\n\n' +
-              '--- BEGIN EXCERPT ---\n' + texts.join('\n\n').slice(0, 10000) + '\n--- END EXCERPT ---';
+              '--- BEGIN EXCERPT ---\n' + numberedText(picked).slice(0, 10000) + '\n--- END EXCERPT ---';
           }
           fromBtn2.onclick = function (e) {
             e.stopPropagation();
@@ -1613,7 +1731,7 @@ function goChapter(i, skipScrollReset) {
               getText: textFromHere,
               ci: i, bidx: 'f' + capturedBidx2, srcLabel: 'from here to end',
               buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
-              initial: 'sum', inline: true,
+              initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-from');
             var aiBarEl3 = w2.querySelector('.para-ai-bar');
@@ -1627,7 +1745,15 @@ function goChapter(i, skipScrollReset) {
         aiBar.appendChild(fromBtn2);
         // Prepend the AI bar so it sits above the paragraph text.
         // Headings are read aloud in sequence but get no AI bar of their own.
-        if (!isHeading) wrap.insertBefore(aiBar, wrap.firstChild);
+        if (!isHeading) {
+          wrap.insertBefore(aiBar, wrap.firstChild);
+        } else {
+          var soloNum = document.createElement('span');
+          soloNum.className = 'para-num para-num-solo';
+          soloNum.textContent = '#' + currentPnum;
+          soloNum.title = 'Paragraph ' + currentPnum;
+          wrap.insertBefore(soloNum, wrap.firstChild);
+        }
 
         // ── Hover actions (Note only) ───────────────────────────────────────
         if (isSubstantial) {
