@@ -683,7 +683,7 @@ function speakWrap(wrap, textEl) {
   if (wrap.classList.contains('tts-initiated')) { stopAllTts(); return; }
   stopAllTts();
   wrap.classList.add('speaking', 'tts-initiated'); currentSpeakingWrap = wrap;
-  ttsSpeak((textEl || wrap).textContent)
+  ttsSpeak((textEl || wrap.querySelector('p, blockquote') || wrap).textContent)
     .then(function () {
       wrap.classList.remove('speaking', 'paused');
       if (currentSpeakingWrap === wrap) currentSpeakingWrap = null;
@@ -703,7 +703,7 @@ function startParaChainTts(wrap, remaining) {
   wrap.classList.add('speaking', 'tts-initiated');
   currentSpeakingWrap = wrap;
   scrollElToTop(wrap, true);
-  ttsSpeak(blockOf(wrap).textContent)
+  ttsSpeak((wrap.querySelector('p, blockquote') || wrap.firstElementChild).textContent)
     .then(function () {
       wrap.classList.remove('speaking', 'paused');
       if (gen !== ttsGen) return;
@@ -866,7 +866,7 @@ async function llmComplete(system, user) {
 // becomes its own tab inside the card, so earlier results stay reachable.
 // Pressing a task's button while its tab is already active regenerates it.
 var CARD_TASKS = [
-  { k: 'sum', label: 'sum', title: 'Summary',          prompt: 'Summarize in 80-120 words. Plain prose, no preamble.' },
+  { k: 'sum', label: 'sum', title: 'Summary',          prompt: function(src) { var w = src.trim().split(/\s+/).length; return w >= 200 ? 'Summarize in 80-120 words. Plain prose, no preamble.' : w >= 120 ? 'Summarize in 50-70 words. Plain prose, no preamble.' : 'Summarize in about ' + Math.max(15, Math.round(w * 0.25)) + ' words (roughly a quarter of the original). Plain prose, no preamble.'; } },
   { k: 'sho', label: 'sho', title: 'Shorter',          prompt: 'Summarize in 30-50 words. Plain prose, no preamble.' },
   { k: 'lon', label: 'lon', title: 'Longer',           prompt: 'Summarize in 200-250 words. Plain prose, no preamble.' },
   { k: 'eli', label: 'eli', title: 'ELI5',             prompt: "Explain like I'm 5 years old in 60-100 words. Simple language, no preamble." },
@@ -874,6 +874,7 @@ var CARD_TASKS = [
   { k: 'bul', label: 'bul', title: 'Bullets',          prompt: 'Summarize as 4-6 bullet points. Each bullet is one sentence. No preamble.' },
   { k: 'exa', label: 'exa', title: 'Key example',      prompt: 'Pick the single most important concrete example, illustration, case or anecdote in the text and lay it out in detail (100-180 words): what it is, the specifics, and the point it makes. Only if several examples are genuinely essential, cover up to three, each as its own short paragraph starting with a bolded-free short label and a colon. Do not summarize the whole text, and no preamble. If the text contains no example, say so in one sentence.' },
   { k: 'exp', label: 'exp', title: 'Explain',          prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
+  { k: 'fun', label: 'fun', title: 'Fun',              prompt: 'Retell this in a witty, fun, and engaging way — add a spark of humor, a surprising angle, or a vivid analogy that makes it intriguing. Keep it concise (under 80 words). No preamble.' },
 ];
 function cardTask(k) {
   for (var i = 0; i < CARD_TASKS.length; i++) if (CARD_TASKS[i].k === k) return CARD_TASKS[i];
@@ -933,7 +934,7 @@ function buildCard(opts) {
     tab.pending = 'Thinking…';
     show(k);
     var src = opts.getText();
-    llmComplete(t.prompt, src)
+    llmComplete(typeof t.prompt === 'function' ? t.prompt(src) : t.prompt, src)
       .then(function (out) {
         tab.text = out; tab.pending = '';
         if (activeKey === k) { bodyEl.textContent = out; syncBm(); }
@@ -1538,7 +1539,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: function () { return b2.textContent; },
               ci: i, bidx: capturedBidx, srcLabel: 'paragraph',
-              buttons: ['sum', 'exp', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+              buttons: ['sum', 'exp', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
               initial: 'sum', inline: true,
             });
             c.classList.add('card-para');
