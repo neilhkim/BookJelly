@@ -1555,7 +1555,7 @@ function goChapter(i, skipScrollReset) {
     var card = buildCard({
       getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
-      buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+      buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
       initial: 'sum', cites: true,
     });
     sumBar.after(card);
@@ -1683,7 +1683,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: function () { return b2.textContent; },
               ci: i, bidx: capturedBidx, srcLabel: 'paragraph',
-              buttons: ['sum', 'exp', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+              buttons: ['sum', 'exp', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
               initial: 'sum', inline: true,
             });
             c.classList.add('card-para');
@@ -1717,7 +1717,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textUntilHere,
               ci: i, bidx: 'u' + capturedBidx, srcLabel: 'read so far',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-until');
@@ -1750,7 +1750,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textFromHere,
               ci: i, bidx: 'f' + capturedBidx2, srcLabel: 'from here to end',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa'],
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-from');
