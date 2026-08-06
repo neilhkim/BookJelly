@@ -785,6 +785,8 @@ async function ttsSpeak(text) {
   if (!text.trim()) return;
   var rate = parseFloat(cfg.ttsRate) || 1;
   var p = cfg.ttsProvider || 'browser';
+  var myGen = ttsGen;
+  var stale = function () { return myGen !== ttsGen; };
   if (p === 'browser') {
     return new Promise(function (res) {
       var u = new SpeechSynthesisUtterance(text);
@@ -807,7 +809,9 @@ async function ttsSpeak(text) {
       body: JSON.stringify({ model: cfg.openaiModel || 'tts-1', input: text.slice(0, 4096), voice: cfg.openaiVoice || 'nova', speed: rate })
     });
     if (!r.ok) throw new Error('OpenAI TTS ' + r.status);
-    await playBlob(await r.blob()); return;
+    var blob1 = await r.blob();
+    if (stale()) return;
+    await playBlob(blob1); return;
   }
   if (p === 'azure') {
     var xe = function (s) { return s.replace(/[<>&"]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c] || c; }); };
@@ -820,7 +824,9 @@ async function ttsSpeak(text) {
       body: ssml
     });
     if (!r2.ok) throw new Error('Azure TTS ' + r2.status);
-    await playBlob(await r2.blob()); return;
+    var blob2 = await r2.blob();
+    if (stale()) return;
+    await playBlob(blob2); return;
   }
   if (p === 'gemini') {
     if ((cfg.geminiApi || 'cloud') === 'native') {
@@ -831,6 +837,7 @@ async function ttsSpeak(text) {
       if (!rn.ok) { console.error('Gemini TTS', rn.status, await rn.text()); return; }
       var dn = await rn.json();
       var b64 = dn.candidates && dn.candidates[0] && dn.candidates[0].content && dn.candidates[0].content.parts && dn.candidates[0].content.parts[0] && dn.candidates[0].content.parts[0].inlineData && dn.candidates[0].content.parts[0].inlineData.data;
+      if (stale()) return;
       if (b64) { var bytes=atob(b64),arr=new Uint8Array(bytes.length); for(var i=0;i<bytes.length;i++) arr[i]=bytes.charCodeAt(i); await playBlob(new Blob([arr],{type:'audio/mpeg'})); }
       return;
     }
@@ -839,7 +846,9 @@ async function ttsSpeak(text) {
       body: JSON.stringify({ input: { text: text.slice(0, 5000) }, voice: { languageCode: 'en-US', name: cfg.geminiVoice || 'en-US-Wavenet-D' }, audioConfig: { audioEncoding: 'MP3', speakingRate: rate } })
     });
     if (!r3.ok) throw new Error('Gemini TTS ' + r3.status);
-    var d2 = await r3.json(); await playB64(d2.audioContent);
+    var d2 = await r3.json();
+    if (stale()) return;
+    await playB64(d2.audioContent);
   }
 }
 
