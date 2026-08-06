@@ -452,7 +452,7 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 #para-nav #para-up-btn:active:not(:disabled), #para-nav #para-dn-btn:active:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 45%, var(--accent-dim));
   color: var(--accent); border-color: var(--accent);
-  opacity: 1;
+  opacity: .85;
 }
 #para-nav #para-up-btn:disabled, #para-nav #para-dn-btn:disabled { opacity: .22; }
 /* Stop-all-TTS button */
@@ -1870,6 +1870,18 @@ function buildFavsList() {
 }
 
 // ── Para-nav ──────────────────────────────────────────────────────────────────
+// Finds the para-wrap currently visible in the content viewport (used when no card is selected).
+function getVisibleWrap(arr) {
+  var cc = document.getElementById('chapter-content');
+  if (!cc) return arr[0] || null;
+  var ccTop = cc.getBoundingClientRect().top;
+  for (var i = 0; i < arr.length; i++) {
+    var r = arr[i].getBoundingClientRect();
+    if (r.bottom > ccTop) return arr[i];
+  }
+  return arr[arr.length - 1] || null;
+}
+
 function updateParaNav() {
   var upBtn = document.getElementById('para-up-btn');
   var dnBtn = document.getElementById('para-dn-btn');
@@ -1883,14 +1895,12 @@ function updateParaNav() {
     if (topBtn) topBtn.disabled = true;
     return;
   }
-  if (!lastActiveWrap) {
-    upBtn.disabled = true; dnBtn.disabled = false;
-    if (endBtn) endBtn.disabled = false;
-    if (topBtn) topBtn.disabled = true;
-    return;
-  }
   var arr = Array.prototype.slice.call(wraps);
-  var idx = arr.indexOf(lastActiveWrap);
+  var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
+  if (idx === -1) {
+    var vis = getVisibleWrap(arr);
+    idx = vis ? arr.indexOf(vis) : -1;
+  }
   if (idx === -1) {
     upBtn.disabled = true; dnBtn.disabled = false;
     if (endBtn) endBtn.disabled = false;
@@ -1908,7 +1918,11 @@ function paraNavGo(dir) {
   var arr = Array.prototype.slice.call(wraps);
   if (!arr.length) return;
   var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
-  var next = (idx === -1 && dir === 1) ? 0 : idx + dir;
+  if (idx === -1) {
+    var vis = getVisibleWrap(arr);
+    idx = vis ? arr.indexOf(vis) : -1;
+  }
+  var next = (idx === -1) ? 0 : idx + dir;
   if (next < 0 || next >= arr.length) return;
   goToWrap(arr[next]);
 }
