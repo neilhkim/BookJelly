@@ -392,8 +392,8 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 
 /* ── Floating para-nav ── */
 #para-nav {
-  position: fixed; bottom: 70px; right: 14px;
-  z-index: 200; display: none; flex-direction: column; gap: 6px; align-items: center;
+  position: fixed; top: 50%; transform: translateY(-50%); right: 14px;
+  z-index: 200; display: none; flex-direction: column; gap: 8px; align-items: center;
 }
 .book-loaded #para-nav { display: flex; }
 #para-nav button {
@@ -404,20 +404,34 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   touch-action: manipulation;
 }
 #para-nav button:hover:not(:disabled) { background: var(--bg2); border-color: var(--accent-dim); }
-/* Navigation arrows: larger, accent-colored */
-#para-up-btn, #para-dn-btn {
-  width: 50px; height: 50px; font-size: 24px; font-weight: 700;
-  background: var(--accent-dim); border-color: var(--accent); color: var(--accent);
+/* Navigation arrows: large, always accent-colored (never inverted — an inverted
+   glyph looked "black" after a click left the button in its hover state). */
+#para-nav #para-up-btn, #para-nav #para-dn-btn {
+  width: 64px; height: 64px; font-size: 30px; font-weight: 700;
+  background: var(--accent-dim); border: 2px solid var(--accent); color: var(--accent);
+  box-shadow: 0 4px 18px rgba(0,0,0,.45);
 }
-#para-up-btn:hover:not(:disabled), #para-dn-btn:hover:not(:disabled) {
-  background: var(--accent); color: var(--bg);
+#para-nav #para-up-btn:hover:not(:disabled), #para-nav #para-dn-btn:hover:not(:disabled),
+#para-nav #para-up-btn:active:not(:disabled), #para-nav #para-dn-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 45%, var(--accent-dim));
+  color: var(--accent); border-color: var(--accent);
+}
+/* Stop-all-TTS button */
+#para-nav #tts-stop-btn {
+  width: 40px; height: 40px; font-size: 17px;
+  border-color: var(--tts); color: var(--tts);
+  background: color-mix(in srgb, var(--tts) 16%, var(--card));
+}
+#para-nav #tts-stop-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tts) 40%, var(--card));
+  border-color: var(--tts); color: var(--tts);
 }
 /* Top/end jump buttons: smaller, muted */
-#para-top-btn, #para-end-btn {
+#para-nav #para-top-btn, #para-nav #para-end-btn {
   width: 36px; height: 36px; font-size: 15px;
   opacity: 0.65;
 }
-#para-top-btn:hover:not(:disabled), #para-end-btn:hover:not(:disabled) { opacity: 1; }
+#para-nav #para-top-btn:hover:not(:disabled), #para-nav #para-end-btn:hover:not(:disabled) { opacity: 1; }
 
 /* ── Mobile ── */
 @media (max-width: 680px) {
@@ -503,6 +517,7 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   <button id="para-up-btn" title="Previous paragraph" disabled>▲</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
   <button id="para-end-btn" title="Jump to last paragraph" disabled>⤓</button>
+  <button id="tts-stop-btn" title="Stop all speech">⏹</button>
 </div>
 
 <!-- Floating highlight button -->
@@ -634,8 +649,12 @@ function playB64(b64) {
 // ── Global TTS stop ──────────────────────────────────────────────────────────
 // Registry of per-card cleanup functions. buildCard() pushes into this.
 var _cardTtsOff = [];
+// Bumped by every stop; any in-flight auto-advance chain checks it before
+// speaking the next paragraph, so a stop always ends the whole sequence.
+var ttsGen = 0;
 
 function stopAllTts() {
+  ttsGen++;
   stopAudio();
   clearParaFocus();
   // Clear paragraph TTS visuals.
@@ -656,6 +675,10 @@ function stopAllTts() {
   ttsIsPaused = false;
 }
 
+// The element inside a wrap that holds its readable text (headings included).
+var BLOCK_SEL = 'p, blockquote, h1, h2, h3, h4, h5, h6';
+function blockOf(wrap) { return wrap.querySelector(BLOCK_SEL) || wrap.firstElementChild; }
+
 function speakWrap(wrap, textEl) {
   if (wrap.classList.contains('tts-initiated')) { stopAllTts(); return; }
   stopAllTts();
@@ -675,22 +698,32 @@ function speakWrap(wrap, textEl) {
 
 function startParaChainTts(wrap, remaining) {
   stopAllTts();
+  var gen = ttsGen;
   var ci = wrap.dataset.ci;
   wrap.classList.add('speaking', 'tts-initiated');
   currentSpeakingWrap = wrap;
   scrollElToTop(wrap, true);
-  ttsSpeak(wrap.firstElementChild.textContent)
+  ttsSpeak(blockOf(wrap).textContent)
     .then(function () {
       wrap.classList.remove('speaking', 'paused');
+      if (gen !== ttsGen) return;
       wrap.classList.add('para-spoke');
       if (currentSpeakingWrap !== wrap) return;
       currentSpeakingWrap = null;
       ttsIsPaused = false;
       if (remaining <= 0) return;
-      var allWraps = Array.from(document.querySelectorAll('.para-wrap[data-ci="' + ci + '"]'));
+      var allWraps = Array.from(document.querySelectorAll('.para-wrap.prose[data-ci="' + ci + '"]'));
       var idx = allWraps.indexOf(wrap);
       if (idx >= 0 && idx + 1 < allWraps.length) {
-        startParaChainTts(allWraps[idx + 1], remaining - 1);
+        // Keep the nav anchored to what is actually being read, so ↑/↓ resume
+        // from the current paragraph rather than where the chain began.
+        var nextWrap = allWraps[idx + 1];
+        lastActiveWrap = nextWrap;
+        lastActiveCi = parseInt(ci, 10);
+        lastActiveBidx = parseInt(nextWrap.dataset.bidx, 10);
+        updateParaNav();
+        saveLastPos(lastActiveCi, lastActiveBidx);
+        startParaChainTts(nextWrap, remaining - 1);
       }
     })
     .catch(function () {
@@ -1413,6 +1446,8 @@ function goChapter(i, skipScrollReset) {
 
   var blocks = ch.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, table, figure, img');
   var bidx = 0;
+  // Paragraphs shorter than this keep TTS + navigation but drop note/summarize.
+  var MIN_WORDS_FOR_TOOLS = parseInt(cfg.minParaWords, 10) || 20;
   if (!blocks.length) {
     var fb = document.createElement('div');
     fb.innerHTML = ch.body.innerHTML;
@@ -1428,7 +1463,15 @@ function goChapter(i, skipScrollReset) {
       wrap.className = 'para-wrap';
       wrap.appendChild(blk.cloneNode(true));
 
-      if ((tag === 'p' || tag === 'blockquote') && blk.textContent.trim().length >= 60) {
+      // Every non-empty paragraph is navigable and speakable; only short ones
+      // lose the tools that need real substance (note, per-paragraph summary).
+      var paraText = blk.textContent.trim();
+      var wordCount = paraText ? paraText.split(/\s+/).length : 0;
+      // Headings ride along in the reading chain but never carry AI tools.
+      var isHeading = /^h[1-6]$/.test(tag);
+      var isSubstantial = !isHeading && wordCount >= MIN_WORDS_FOR_TOOLS;
+
+      if ((tag === 'p' || tag === 'blockquote' || isHeading) && paraText) {
         wrap.classList.add('prose');
 
         // ── Click / tap → TTS ──────────────────────────────────────────────
@@ -1467,22 +1510,16 @@ function goChapter(i, skipScrollReset) {
               return;
             }
 
-            // If already focused, start TTS
-            if (capturedWrap.classList.contains('para-focused')) {
-              clearParaFocus();
-              lastActiveWrap = capturedWrap;
-              lastActiveCi = i;
-              lastActiveBidx = capturedBidx;
-              updateParaNav();
-              capturedWrap.classList.remove('para-spoke');
-              startParaChainTts(capturedWrap, (parseInt(cfg.ttsAutoAdvance) || 1) - 1);
-              return;
-            }
-
-            // First click: stop any TTS, focus this card (clears para-spoke)
+            // Any other click starts TTS right away — reading by eye is
+            // tracked separately through the ✓ button.
+            clearParaFocus();
+            lastActiveWrap = capturedWrap;
+            lastActiveCi = i;
+            lastActiveBidx = capturedBidx;
+            updateParaNav();
+            saveLastPos(i, capturedBidx);
             capturedWrap.classList.remove('para-spoke');
-            stopAllTts();
-            setParaFocus(capturedWrap, i, capturedBidx);
+            startParaChainTts(capturedWrap, (parseInt(cfg.ttsAutoAdvance) || 1) - 1);
           });
         })(blk, wrap, currentBidx);
 
@@ -1584,22 +1621,25 @@ function goChapter(i, skipScrollReset) {
           };
         })(currentBidx, wrap);
 
-        aiBar.appendChild(sumBtn2);
+        if (isSubstantial) aiBar.appendChild(sumBtn2);
         aiBar.appendChild(untilBtn2);
         aiBar.appendChild(fromBtn2);
         // Prepend the AI bar so it sits above the paragraph text.
-        wrap.insertBefore(aiBar, wrap.firstChild);
+        // Headings are read aloud in sequence but get no AI bar of their own.
+        if (!isHeading) wrap.insertBefore(aiBar, wrap.firstChild);
 
         // ── Hover actions (Note only) ───────────────────────────────────────
-        var actions = document.createElement('div');
-        actions.className = 'para-actions';
+        if (isSubstantial) {
+          var actions = document.createElement('div');
+          actions.className = 'para-actions';
 
-        var noteBtn = document.createElement('button');
-        noteBtn.textContent = '📝 Note';
-        actions.appendChild(noteBtn);
-        wrap.insertBefore(actions, wrap.firstChild);
+          var noteBtn = document.createElement('button');
+          noteBtn.textContent = '📝 Note';
+          actions.appendChild(noteBtn);
+          wrap.insertBefore(actions, wrap.firstChild);
 
-        attachNote(wrap, i, currentBidx, noteBtn);
+          attachNote(wrap, i, currentBidx, noteBtn);
+        }
 
         // ── Eye-read check button (bottom-right) ──────────────────────────
         var readBtn = document.createElement('button');
@@ -1743,12 +1783,24 @@ function paraNavGo(dir) {
   var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
   var next = (idx === -1 && dir === 1) ? 0 : idx + dir;
   if (next < 0 || next >= arr.length) return;
-  var target = arr[next];
+  goToWrap(arr[next]);
+}
+
+// Focus a wrap and, in TTS mode, read it with auto-advance from there.
+function goToWrap(target) {
   stopAllTts();
-  setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
   if ((cfg.paraNavMode || 'focus') === 'tts') {
-    var blk = target.querySelector('p, blockquote');
-    speakWrap(target, blk);
+    clearParaFocus();
+    lastActiveWrap = target;
+    lastActiveCi = chIdx;
+    lastActiveBidx = parseInt(target.dataset.bidx, 10);
+    updateParaNav();
+    saveLastPos(lastActiveCi, lastActiveBidx);
+    scrollElToTop(target, true);
+    target.classList.remove('para-spoke');
+    startParaChainTts(target, (parseInt(cfg.ttsAutoAdvance) || 1) - 1);
+  } else {
+    setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
   }
 }
 
@@ -1929,6 +1981,9 @@ function buildSettings() {
   sliderRow('Font size', 'fontSize', 12, 56, 4, 16, 'px', function (v) { document.getElementById('content-inner').style.fontSize = v + 'px'; });
   sliderRow('TTS speed', 'ttsRate', 0.5, 2.5, 0.1, 1, '×', null);
   sliderRow('Auto-advance paragraphs', 'ttsAutoAdvance', 1, 20, 1, 1, ' para', null);
+  sliderRow('Min words for note/summarize', 'minParaWords', 0, 100, 5, 20, ' words', function () {
+    if (book) goChapter(chIdx, true);
+  });
   h('Navigation');
   row('↑/↓ button action', sel('paraNavMode', [['focus', 'Focus (jump & highlight)'], ['tts', 'TTS (read aloud)']], 'focus'));
 
@@ -2077,26 +2132,20 @@ document.addEventListener('DOMContentLoaded', function () {
   document.getElementById('para-top-btn').onclick = function () {
     var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
     if (!wraps.length) return;
-    var first = wraps[0];
+    goToWrap(wraps[0]);
+  };
+  document.getElementById('tts-stop-btn').onclick = function () {
     stopAllTts();
-    setParaFocus(first, chIdx, parseInt(first.dataset.bidx, 10));
-    if ((cfg.paraNavMode || 'focus') === 'tts') {
-      var blk = first.querySelector('p, blockquote');
-      speakWrap(first, blk);
-    }
+    document.querySelectorAll('.para-wrap.speaking, .para-wrap.paused').forEach(function (w) {
+      w.classList.remove('speaking', 'paused', 'tts-initiated');
+    });
   };
   document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
   document.getElementById('para-dn-btn').onclick = function () { paraNavGo(1); };
   document.getElementById('para-end-btn').onclick = function () {
     var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
     if (!wraps.length) return;
-    var last = wraps[wraps.length - 1];
-    stopAllTts();
-    setParaFocus(last, chIdx, parseInt(last.dataset.bidx, 10));
-    if ((cfg.paraNavMode || 'focus') === 'tts') {
-      var blk = last.querySelector('p, blockquote');
-      speakWrap(last, blk);
-    }
+    goToWrap(wraps[wraps.length - 1]);
   };
 
   // ── Sidebar tabs ──
@@ -2128,6 +2177,14 @@ document.addEventListener('DOMContentLoaded', function () {
         currentSpeakingWrap.classList.remove('speaking', 'paused');
         currentSpeakingWrap = null;
       }
+      return;
+    }
+
+    // Escape — hard stop for all speech, whatever started it
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      var stopBtn = document.getElementById('tts-stop-btn');
+      if (stopBtn) stopBtn.onclick();
       return;
     }
 
