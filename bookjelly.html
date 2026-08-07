@@ -479,6 +479,14 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   opacity: 0.65;
 }
 #para-nav #para-top-btn:hover:not(:disabled), #para-nav #para-end-btn:hover:not(:disabled) { opacity: 1; }
+/* Short-summary-and-TTS button: small, accent-tinted like the AI cards */
+#para-nav #para-sho-btn {
+  width: 36px; height: 30px; border-radius: 15px; font-size: 11px; font-weight: 600;
+  color: var(--accent); border-color: var(--accent-dim);
+  background: color-mix(in srgb, var(--accent-dim) 30%, var(--card));
+  opacity: 0.75;
+}
+#para-nav #para-sho-btn:hover:not(:disabled) { opacity: 1; }
 
 /* ── Mobile ── */
 @media (max-width: 680px) {
@@ -563,6 +571,7 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   <button id="para-top-btn" title="Jump to first paragraph" disabled>⤒</button>
   <button id="para-up-btn" title="Previous paragraph" disabled>▲</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
+  <button id="para-sho-btn" title="Short summary of the focused paragraph, read aloud" disabled>sho</button>
   <button id="para-end-btn" title="Jump to last paragraph" disabled>⤓</button>
   <button id="tts-stop-btn" title="Stop all speech">⏹</button>
 </div>
@@ -1007,6 +1016,11 @@ function buildCard(opts) {
   var actionBtns = {}; // key -> button
   var activeKey = null;
   var ttsOn = false;
+  // Timestamp of the most recent moment generated text appeared in bodyEl.
+  // A click arriving right on top of that (a stray tap-through as the newly-
+  // generated card lands under the pointer) is ignored rather than toggling TTS.
+  var textShownAt = 0;
+  var CLICK_GUARD_MS = 400;
 
   function bmKeyOf(k) { return opts.ci + ':' + (opts.bidx == null ? 'ch' : opts.bidx) + ':' + k; }
 
@@ -1062,7 +1076,7 @@ function buildCard(opts) {
     return tabs[k];
   }
 
-  function run(k) {
+  function run(k, onDone) {
     var t = cardTask(k);
     var tab = ensureTab(k);
     tab.pending = 'Thinking…';
@@ -1073,7 +1087,8 @@ function buildCard(opts) {
     llmComplete(sys, src)
       .then(function (out) {
         tab.text = out; tab.pending = '';
-        if (activeKey === k) { bodyEl.textContent = out; renderRefs(out); syncBm(); }
+        if (activeKey === k) { bodyEl.textContent = out; renderRefs(out); syncBm(); textShownAt = Date.now(); }
+        if (onDone) onDone(out);
       })
       .catch(function (e) {
         tab.text = ''; tab.pending = '⚠ ' + e.message;
@@ -1100,9 +1115,10 @@ function buildCard(opts) {
   // Click card text → TTS (toggle).
   bodyEl.onclick = function (e) {
     e.stopPropagation();
+    if (ttsOn) { stopAllTts(); return; }
+    if (Date.now() - textShownAt < CLICK_GUARD_MS) return;
     var txt = activeKey && tabs[activeKey] && tabs[activeKey].text;
     if (!txt) return;
-    if (ttsOn) { stopAllTts(); return; }
     stopAllTts();
     card.classList.add('tts-initiated'); ttsOn = true;
     _cardTtsOff.push(function () { ttsOn = false; });
@@ -1121,6 +1137,16 @@ function buildCard(opts) {
   };
 
   card.__runTask = run;
+  card.__showTask = show;
+  card.__tabText = function (k) { return tabs[k] && tabs[k].text; };
+  // Speak text as if the user had clicked the card body, so the highlight
+  // state matches what is actually playing.
+  card.__speak = function (text) {
+    stopAllTts();
+    card.classList.add('tts-initiated'); ttsOn = true;
+    _cardTtsOff.push(function () { ttsOn = false; });
+    ttsSpeak(text).catch(function () {});
+  };
   if (opts.initial) run(opts.initial);
   syncBm();
   return card;
@@ -1184,6 +1210,21 @@ function buildBmsList() {
   });
 }
 
+// Fast, fixed-duration scroll — native 'smooth' behavior is sluggish and its
+// duration varies by distance, which feels laggy for repeated nav presses.
+function fastScrollTo(cc, top, ms) {
+  var start = cc.scrollTop, delta = top - start;
+  if (!delta) return;
+  var t0 = performance.now();
+  function step(now) {
+    var p = Math.min(1, (now - t0) / ms);
+    var ease = 1 - Math.pow(1 - p, 2);
+    cc.scrollTop = start + delta * ease;
+    if (p < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
 // Align an element's top with the top of the scrolling reader area (which
 // already sits below the toolbar), instead of scrollIntoView's viewport math.
 function scrollElToTop(el, smooth) {
@@ -1191,7 +1232,7 @@ function scrollElToTop(el, smooth) {
   if (!cc || !el) return;
   var delta = el.getBoundingClientRect().top - cc.getBoundingClientRect().top;
   var top = Math.max(0, cc.scrollTop + delta - 10);
-  if (smooth) cc.scrollTo({ top: top, behavior: 'smooth' }); else cc.scrollTop = top;
+  if (smooth) fastScrollTo(cc, top, 120); else cc.scrollTop = top;
 }
 
 async function llmFun(text, el) {
@@ -1907,12 +1948,14 @@ function updateParaNav() {
   var dnBtn = document.getElementById('para-dn-btn');
   var endBtn = document.getElementById('para-end-btn');
   var topBtn = document.getElementById('para-top-btn');
+  var shoBtn = document.getElementById('para-sho-btn');
   if (!upBtn || !dnBtn) return;
   var wraps = document.querySelectorAll('#content-inner .para-wrap');
   if (!wraps.length) {
     upBtn.disabled = true; dnBtn.disabled = true;
     if (endBtn) endBtn.disabled = true;
     if (topBtn) topBtn.disabled = true;
+    if (shoBtn) shoBtn.disabled = true;
     return;
   }
   var arr = Array.prototype.slice.call(wraps);
@@ -1925,12 +1968,14 @@ function updateParaNav() {
     upBtn.disabled = true; dnBtn.disabled = false;
     if (endBtn) endBtn.disabled = false;
     if (topBtn) topBtn.disabled = true;
+    if (shoBtn) shoBtn.disabled = true;
     return;
   }
   upBtn.disabled = (idx === 0);
   dnBtn.disabled = (idx === arr.length - 1);
   if (endBtn) endBtn.disabled = (idx === arr.length - 1);
   if (topBtn) topBtn.disabled = (idx === 0);
+  if (shoBtn) shoBtn.disabled = !arr[idx].querySelector('.ai-sum-btn');
 }
 
 function paraNavGo(dir) {
@@ -1948,9 +1993,11 @@ function paraNavGo(dir) {
 }
 
 // Focus a wrap and, in TTS mode, read it with auto-advance from there.
-function goToWrap(target) {
+// Pass silent=true to always just jump/highlight, regardless of paraNavMode
+// (used by the top/bottom jump buttons, which should never start TTS).
+function goToWrap(target, silent) {
   stopAllTts();
-  if ((cfg.paraNavMode || 'focus') === 'tts') {
+  if (!silent && (cfg.paraNavMode || 'focus') === 'tts') {
     clearParaFocus();
     lastActiveWrap = target;
     lastActiveCi = chIdx;
@@ -1963,6 +2010,34 @@ function goToWrap(target) {
   } else {
     setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
   }
+}
+
+// Build (or reuse) the focused paragraph's inline card, run the 'sho' task,
+// and read the result aloud as soon as it's ready.
+function shoFocusedAndSpeak() {
+  var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
+  if (!wraps.length) return;
+  var arr = Array.prototype.slice.call(wraps);
+  var wrap = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
+  if (!wrap || !wrap.querySelector('.ai-sum-btn')) return;
+  var bidx = parseInt(wrap.dataset.bidx, 10);
+  var block = blockOf(wrap);
+  var card = wrap.querySelector('.card-para');
+  if (!card) {
+    card = buildCard({
+      getText: function () { return block.textContent; },
+      ci: chIdx, bidx: bidx, srcLabel: 'paragraph',
+      buttons: ['sum', 'exp', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
+      inline: true,
+    });
+    card.classList.add('card-para');
+    var aiBarEl = wrap.querySelector('.para-ai-bar');
+    if (aiBarEl && aiBarEl.nextSibling) wrap.insertBefore(card, aiBarEl.nextSibling);
+    else wrap.insertBefore(card, wrap.firstChild);
+  }
+  var existing = card.__tabText('sho');
+  if (existing) { card.__showTask('sho'); card.__speak(existing); }
+  else card.__runTask('sho', card.__speak);
 }
 
 // ── Floating highlight button ─────────────────────────────────────────────────
@@ -2293,7 +2368,7 @@ document.addEventListener('DOMContentLoaded', function () {
   document.getElementById('para-top-btn').onclick = function () {
     var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
     if (!wraps.length) return;
-    goToWrap(wraps[0]);
+    goToWrap(wraps[0], true);
   };
   document.getElementById('tts-stop-btn').onclick = function () {
     stopAllTts();
@@ -2303,10 +2378,11 @@ document.addEventListener('DOMContentLoaded', function () {
   };
   document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
   document.getElementById('para-dn-btn').onclick = function () { paraNavGo(1); };
+  document.getElementById('para-sho-btn').onclick = function () { shoFocusedAndSpeak(); };
   document.getElementById('para-end-btn').onclick = function () {
     var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
     if (!wraps.length) return;
-    goToWrap(wraps[wraps.length - 1]);
+    goToWrap(wraps[wraps.length - 1], true);
   };
 
   // ── Sidebar tabs ──
@@ -2376,7 +2452,7 @@ document.addEventListener('DOMContentLoaded', function () {
         paraNavGo(e.key === 'ArrowDown' ? 1 : -1);
       } else {
         var cc2 = document.getElementById('chapter-content');
-        if (cc2) cc2.scrollBy({ top: e.key === 'ArrowDown' ? 80 : -80, behavior: 'smooth' });
+        if (cc2) fastScrollTo(cc2, cc2.scrollTop + (e.key === 'ArrowDown' ? 80 : -80), 90);
       }
     }
   });
