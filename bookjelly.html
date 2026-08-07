@@ -364,7 +364,7 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 }
 .card-tabs { display: flex; gap: 3px; flex-wrap: wrap; flex: 1; min-width: 0; }
 .card-tab {
-  font-size: 11px; padding: 2px 9px 3px; border-radius: 5px 5px 0 0;
+  font-size: 13px; padding: 4px 12px 5px; border-radius: 6px 6px 0 0;
   border: 1px solid transparent; border-bottom: none; color: var(--faint);
   background: none; margin-bottom: -3px;
 }
@@ -385,11 +385,11 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 }
 .card-body:hover { color: var(--text); }
 .llm-card.tts-initiated .card-body { color: var(--accent); font-style: italic; }
-.card-actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 9px; }
+.card-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 11px; }
 .card-actions button {
-  font-size: 11px; padding: 2px 8px;
+  font-size: 14px; padding: 6px 14px; font-weight: 600;
   color: var(--accent); border-color: var(--accent-dim);
-  border-radius: 5px; cursor: pointer;
+  border-radius: 6px; cursor: pointer;
 }
 .card-actions button.cur { background: var(--accent-dim); color: var(--text); }
 
@@ -1596,7 +1596,7 @@ function goChapter(i, skipScrollReset) {
     var card = buildCard({
       getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
-      buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
+      buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
       initial: 'sum', cites: true,
     });
     sumBar.after(card);
@@ -1724,7 +1724,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: function () { return b2.textContent; },
               ci: i, bidx: capturedBidx, srcLabel: 'paragraph',
-              buttons: ['sum', 'exp', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
+              buttons: ['sum', /* 'exp', */ 'fun', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
               initial: 'sum', inline: true,
             });
             c.classList.add('card-para');
@@ -1758,7 +1758,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textUntilHere,
               ci: i, bidx: 'u' + capturedBidx, srcLabel: 'read so far',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-until');
@@ -1791,7 +1791,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textFromHere,
               ci: i, bidx: 'f' + capturedBidx2, srcLabel: 'from here to end',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-from');
@@ -2027,7 +2027,7 @@ function shoFocusedAndSpeak() {
     card = buildCard({
       getText: function () { return block.textContent; },
       ci: chIdx, bidx: bidx, srcLabel: 'paragraph',
-      buttons: ['sum', 'exp', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'exa', 'nov'],
+      buttons: ['sum', /* 'exp', */ 'fun', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
       inline: true,
     });
     card.classList.add('card-para');
