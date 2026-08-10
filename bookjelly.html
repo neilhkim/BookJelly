@@ -2022,10 +2022,12 @@ function updateParaNav() {
   var shoBtn = document.getElementById('para-sho-btn');
   if (!upBtn || !dnBtn) return;
   var wraps = document.querySelectorAll('#content-inner .para-wrap');
+  // Top/bottom jump only need *some* paragraph to exist — they don't depend
+  // on anything being focused/visible/spoken, so they're gated on that alone.
+  if (topBtn) topBtn.disabled = !wraps.length;
+  if (endBtn) endBtn.disabled = !wraps.length;
   if (!wraps.length) {
     upBtn.disabled = true; dnBtn.disabled = true;
-    if (endBtn) endBtn.disabled = true;
-    if (topBtn) topBtn.disabled = true;
     if (shoBtn) shoBtn.disabled = true;
     return;
   }
@@ -2037,15 +2039,11 @@ function updateParaNav() {
   }
   if (idx === -1) {
     upBtn.disabled = true; dnBtn.disabled = false;
-    if (endBtn) endBtn.disabled = false;
-    if (topBtn) topBtn.disabled = true;
     if (shoBtn) shoBtn.disabled = true;
     return;
   }
   upBtn.disabled = (idx === 0);
   dnBtn.disabled = (idx === arr.length - 1);
-  if (endBtn) endBtn.disabled = (idx === arr.length - 1);
-  if (topBtn) topBtn.disabled = (idx === 0);
   if (shoBtn) shoBtn.disabled = !arr[idx].querySelector('.ai-sum-btn');
 }
 
