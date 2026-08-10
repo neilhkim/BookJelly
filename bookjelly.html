@@ -217,10 +217,10 @@ select, input[type=text], input[type=password] {
 
 /* ── Paragraph number badge ── */
 .para-num {
-  flex: 0 0 auto; font-size: 11px; font-weight: 700; letter-spacing: .02em;
+  flex: 0 0 auto; font-size: 15px; font-weight: 700; letter-spacing: .02em;
   color: var(--faint); background: color-mix(in srgb, var(--accent-dim) 30%, var(--bg2));
-  border: 1px solid var(--line); border-radius: 5px;
-  padding: 1px 6px; font-variant-numeric: tabular-nums; user-select: none;
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: 2px 9px; font-variant-numeric: tabular-nums; user-select: none;
 }
 .para-wrap.para-focused .para-num,
 .para-wrap.speaking .para-num { color: var(--accent); border-color: var(--accent-dim); }
@@ -331,6 +331,21 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   color: var(--accent); border: none; border-radius: 7px;
 }
 
+/* ── Paragraph context menu (long-press / right-click) ── */
+#para-ctx-menu {
+  display: none; flex-direction: column; position: fixed; z-index: 500;
+  background: var(--card); border: 1px solid var(--accent-dim);
+  border-radius: 8px; box-shadow: var(--sh); padding: 4px; min-width: 170px;
+}
+#para-ctx-menu button {
+  font-size: 13px; padding: 7px 11px; text-align: left;
+  color: var(--text); border: none; border-radius: 5px;
+}
+#para-ctx-menu button:hover { background: var(--accent-dim); }
+#para-ctx-menu hr {
+  border: none; border-top: 1px solid var(--line); margin: 3px 2px;
+}
+
 /* ── Notes ── */
 .note-area {
   display: none; margin: 4px 0 8px;
@@ -384,6 +399,8 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   cursor: pointer; user-select: none; white-space: pre-wrap;
 }
 .card-body:hover { color: var(--text); }
+body.ai-text-normal .card-body,
+body.ai-text-normal .ai-result { font-size: inherit; }
 .llm-card.tts-initiated .card-body { color: var(--accent); font-style: italic; }
 .card-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 11px; }
 .card-actions button {
@@ -580,6 +597,9 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 <div id="hl-float">
   <button id="hl-add-btn">◆ Highlight</button>
 </div>
+
+<!-- Paragraph context menu (long-press / right-click) -->
+<div id="para-ctx-menu"></div>
 
 <script>
 (function () {
@@ -946,6 +966,10 @@ function cardTask(k) {
   for (var i = 0; i < CARD_TASKS.length; i++) if (CARD_TASKS[i].k === k) return CARD_TASKS[i];
   return CARD_TASKS[0];
 }
+// Same button set everywhere a card appears — chapter summary, paragraph
+// card, "until/from here" cards — so the only difference is which task
+// (sum vs. fun) a card is opened with.
+var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'exa', 'nov'];
 
 // Paragraph numbers shown to the user are 1-based positions among the prose
 // paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
@@ -1235,14 +1259,6 @@ function scrollElToTop(el, smooth) {
   if (smooth) fastScrollTo(cc, top, 120); else cc.scrollTop = top;
 }
 
-async function llmFun(text, el) {
-  el.textContent = '🎉 Brewing chaos…';
-  var sys = 'You are a hilariously caffeinated literary comedian. Take the chapter and rewrite its core ideas as a wildly entertaining, witty, punchy roast — jokes, absurd analogies, pop culture references, dramatic exaggerations. 100-150 words. No boring summaries. Make them laugh and wake up.';
-  try {
-    el.textContent = await llmComplete(sys, text.slice(0, 8000));
-  } catch (e) { el.textContent = '⚠ ' + e.message; }
-}
-
 // ── ZIP ───────────────────────────────────────────────────────────────────────
 async function unzip(buf) {
   var v = new DataView(buf);
@@ -1530,6 +1546,63 @@ function applyParaHighlights(inner, ci) {
   });
 }
 
+// ── Paragraph context menu (long-press / right-click) ────────────────────────
+// Replaces the old "auto-advance paragraphs" setting: instead of a fixed
+// global count, each paragraph lets you pick how many to read aloud from
+// there (or toggle it as a favorite) on demand.
+function hideParaCtxMenu() {
+  var m = document.getElementById('para-ctx-menu');
+  if (m) m.style.display = 'none';
+}
+
+function showParaCtxMenu(x, y, wrap, ci, bidx) {
+  var m = document.getElementById('para-ctx-menu');
+  m.innerHTML = '';
+
+  var favBtn = document.createElement('button');
+  favBtn.textContent = wrap.classList.contains('para-hl') ? '★ Remove favorite' : '☆ Add favorite';
+  favBtn.onclick = function (e) {
+    e.stopPropagation();
+    toggleParaHighlight(ci, bidx, wrap);
+    hideParaCtxMenu();
+  };
+  m.appendChild(favBtn);
+  m.appendChild(document.createElement('hr'));
+
+  function startTts(remaining) {
+    hideParaCtxMenu();
+    clearParaFocus();
+    lastActiveWrap = wrap; lastActiveCi = ci; lastActiveBidx = bidx;
+    updateParaNav();
+    saveLastPos(ci, bidx);
+    wrap.classList.remove('para-spoke');
+    startParaChainTts(wrap, remaining);
+  }
+  [1, 2, 3, 4].forEach(function (n) {
+    var b = document.createElement('button');
+    b.textContent = 'TTS for ' + n + (n === 1 ? ' paragraph' : ' paragraphs');
+    b.onclick = function (e) { e.stopPropagation(); startTts(n - 1); };
+    m.appendChild(b);
+  });
+  var untilB = document.createElement('button');
+  untilB.textContent = 'TTS until chapter end';
+  untilB.onclick = function (e) { e.stopPropagation(); startTts(Infinity); };
+  m.appendChild(untilB);
+
+  m.style.display = 'flex';
+  m.style.left = Math.min(x, window.innerWidth - 190) + 'px';
+  m.style.top = Math.min(y, window.innerHeight - 250) + 'px';
+}
+
+document.addEventListener('mousedown', function (e) {
+  var m = document.getElementById('para-ctx-menu');
+  if (m && m.style.display !== 'none' && !m.contains(e.target)) hideParaCtxMenu();
+});
+document.addEventListener('touchstart', function (e) {
+  var m = document.getElementById('para-ctx-menu');
+  if (m && m.style.display !== 'none' && !m.contains(e.target)) hideParaCtxMenu();
+}, { passive: true });
+
 // ── Render book ───────────────────────────────────────────────────────────────
 function renderBook(b) {
   book = b;
@@ -1591,31 +1664,24 @@ function goChapter(i, skipScrollReset) {
   sumBar.className = 'sum-bar';
   var sumBtn = document.createElement('button');
   sumBtn.textContent = '✦ Summarize chapter';
-  sumBtn.onclick = function () {
-    sumBtn.disabled = true;
+  var funBtn = document.createElement('button');
+  funBtn.textContent = '🎉 Fun!';
+  funBtn.title = 'Retell the chapter in a witty, fun way';
+  // Both buttons open the same kind of full-width card, in the same spot,
+  // right after the bar — the only difference is which task it starts on.
+  function openChapterCard(initial) {
+    sumBtn.disabled = true; funBtn.disabled = true;
     var card = buildCard({
       getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
-      buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
-      initial: 'sum', cites: true,
+      buttons: CARD_BUTTONS,
+      initial: initial, cites: true,
     });
     sumBar.after(card);
-  };
+  }
+  sumBtn.onclick = function () { openChapterCard('sum'); };
+  funBtn.onclick = function () { openChapterCard('fun'); };
   sumBar.appendChild(sumBtn);
-  var funBtn = document.createElement('button');
-  funBtn.textContent = '🎉 Fun!';
-  funBtn.title = 'Generate a witty, hilarious take to wake you up';
-  funBtn.onclick = function () {
-    funBtn.disabled = true;
-    var el = document.createElement('div'); el.className = 'ai-result';
-    el.style.cssText = 'border-left: 3px solid var(--fav); padding-left: 10px;';
-    el.title = 'Click to read aloud';
-    el.addEventListener('click', function () { ttsSpeak(el.textContent); });
-    sumBar.appendChild(el);
-    var texts = [];
-    ch.body.querySelectorAll('p').forEach(function (p) { if (p.textContent.trim()) texts.push(p.textContent.trim()); });
-    llmFun(texts.join('\n\n'), el).then(function () { funBtn.disabled = false; }).catch(function () { funBtn.disabled = false; });
-  };
   sumBar.appendChild(funBtn);
   inner.appendChild(sumBar);
 
@@ -1666,7 +1732,7 @@ function goChapter(i, skipScrollReset) {
             if (e.pointerType === 'touch') {
               lpTimer = setTimeout(function () {
                 longPressed = true;
-                toggleParaHighlight(i, capturedBidx, capturedWrap);
+                showParaCtxMenu(pStart.x, pStart.y, capturedWrap, i, capturedBidx);
                 if (navigator.vibrate) navigator.vibrate(40);
               }, 600);
             }
@@ -1675,6 +1741,11 @@ function goChapter(i, skipScrollReset) {
             if (Math.abs(e.clientX - pStart.x) > 8 || Math.abs(e.clientY - pStart.y) > 8) clearTimeout(lpTimer);
           });
           capturedWrap.addEventListener('pointercancel', function () { clearTimeout(lpTimer); });
+          capturedWrap.addEventListener('contextmenu', function (e) {
+            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn') || e.target.closest('.para-ai-bar')) return;
+            e.preventDefault();
+            showParaCtxMenu(e.clientX, e.clientY, capturedWrap, i, capturedBidx);
+          });
           capturedWrap.addEventListener('pointerup', function (e) {
             clearTimeout(lpTimer);
             if (longPressed) return;
@@ -1699,7 +1770,7 @@ function goChapter(i, skipScrollReset) {
             updateParaNav();
             saveLastPos(i, capturedBidx);
             capturedWrap.classList.remove('para-spoke');
-            startParaChainTts(capturedWrap, (parseInt(cfg.ttsAutoAdvance) || 1) - 1);
+            startParaChainTts(capturedWrap, 0);
           });
         })(blk, wrap, currentBidx);
 
@@ -1724,7 +1795,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: function () { return b2.textContent; },
               ci: i, bidx: capturedBidx, srcLabel: 'paragraph',
-              buttons: ['sum', /* 'exp', */ 'fun', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
+              buttons: CARD_BUTTONS,
               initial: 'sum', inline: true,
             });
             c.classList.add('card-para');
@@ -2006,7 +2077,7 @@ function goToWrap(target, silent) {
     saveLastPos(lastActiveCi, lastActiveBidx);
     scrollElToTop(target, true);
     target.classList.remove('para-spoke');
-    startParaChainTts(target, (parseInt(cfg.ttsAutoAdvance) || 1) - 1);
+    startParaChainTts(target, 0);
   } else {
     setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
   }
@@ -2027,7 +2098,7 @@ function shoFocusedAndSpeak() {
     card = buildCard({
       getText: function () { return block.textContent; },
       ci: chIdx, bidx: bidx, srcLabel: 'paragraph',
-      buttons: ['sum', /* 'exp', */ 'fun', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
+      buttons: CARD_BUTTONS,
       inline: true,
     });
     card.classList.add('card-para');
@@ -2080,11 +2151,11 @@ function buildSettings() {
     var l = document.createElement('label'); l.textContent = label;
     d.appendChild(l); d.appendChild(inp); panel.appendChild(d); return inp;
   }
-  function sel(key, opts, def) {
+  function sel(key, opts, def, onChange) {
     var s = document.createElement('select');
     opts.forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; s.appendChild(op); });
     s.value = cfg[key] || def || opts[0][0];
-    s.onchange = function () { cfg[key] = s.value; saveCfg(); updateViz(); };
+    s.onchange = function () { cfg[key] = s.value; saveCfg(); updateViz(); if (onChange) onChange(s.value); };
     return s;
   }
   function inp(key, ph, type) {
@@ -2216,10 +2287,13 @@ function buildSettings() {
   h('Display');
   sliderRow('Font size', 'fontSize', 12, 56, 4, 16, 'px', function (v) { document.getElementById('content-inner').style.fontSize = v + 'px'; });
   sliderRow('TTS speed', 'ttsRate', 0.5, 2.5, 0.1, 1, '×', null);
-  sliderRow('Auto-advance paragraphs', 'ttsAutoAdvance', 1, 20, 1, 1, ' para', null);
   sliderRow('Min words for note/summarize', 'minParaWords', 0, 100, 5, 20, ' words', function () {
     if (book) goChapter(chIdx, true);
   });
+  row('AI summary text size', sel('aiTextSize',
+    [['small', 'Small (default)'], ['normal', 'Same as reading text']], 'small',
+    function (v) { document.body.classList.toggle('ai-text-normal', v === 'normal'); }));
+  document.body.classList.toggle('ai-text-normal', cfg.aiTextSize === 'normal');
   h('Navigation');
   row('↑/↓ button action', sel('paraNavMode', [['focus', 'Focus (jump & highlight)'], ['tts', 'TTS (read aloud)']], 'focus'));
 
