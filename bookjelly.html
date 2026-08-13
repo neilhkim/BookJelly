@@ -217,10 +217,10 @@ select, input[type=text], input[type=password] {
 
 /* ── Paragraph number badge ── */
 .para-num {
-  flex: 0 0 auto; font-size: 15px; font-weight: 700; letter-spacing: .02em;
+  flex: 0 0 auto; font-size: 26px; font-weight: 700; letter-spacing: .02em;
   color: var(--faint); background: color-mix(in srgb, var(--accent-dim) 30%, var(--bg2));
-  border: 1px solid var(--line); border-radius: 6px;
-  padding: 2px 9px; font-variant-numeric: tabular-nums; user-select: none;
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 2px 12px; font-variant-numeric: tabular-nums; user-select: none;
 }
 .para-wrap.para-focused .para-num,
 .para-wrap.speaking .para-num { color: var(--accent); border-color: var(--accent-dim); }
@@ -453,7 +453,10 @@ body.ai-text-normal .ai-result { font-size: inherit; }
 
 /* ── Floating para-nav ── */
 #para-nav {
-  position: fixed; top: 50%; transform: translateY(-50%); right: 14px;
+  /* Anchored well above centre: the ▼ arrow lands roughly where the
+     "jump to top" button used to sit, keeping the whole stack in easy
+     thumb/eye reach instead of straddling the middle of the screen. */
+  position: fixed; top: 15%; transform: none; right: 14px;
   z-index: 200; display: none; flex-direction: column; gap: 8px; align-items: center;
 }
 .book-loaded #para-nav { display: flex; }
@@ -959,7 +962,9 @@ var CARD_TASKS = [
   { k: 'bul', label: 'bul', title: 'Bullets',          prompt: 'Summarize as 4-6 bullet points. Each bullet is one sentence. No preamble.' },
   { k: 'exa', label: 'exa', title: 'Key example',      prompt: 'Pick the single most important concrete example, illustration, case or anecdote in the text and lay it out in detail (100-180 words): what it is, the specifics, and the point it makes. Only if several examples are genuinely essential, cover up to three, each as its own short paragraph starting with a bolded-free short label and a colon. Do not summarize the whole text, and no preamble. If the text contains no example, say so in one sentence.' },
   { k: 'exp', label: 'exp', title: 'Explain',          prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
-  { k: 'fun', label: 'fun', title: 'Fun',              prompt: 'Retell this in a witty, fun, and engaging way — add a spark of humor, a surprising angle, or a vivid analogy that makes it intriguing. Keep it concise (under 80 words). No preamble.' },
+  // noCite: a witty retelling reads badly peppered with (#N) citations, so this
+  // task gets un-numbered source text and no reference chips.
+  { k: 'fun', label: 'fun', title: 'Fun',              noCite: true, prompt: 'Retell this in a witty, fun, and engaging way — add a spark of humor, a surprising angle, or a vivid analogy that makes it intriguing. Keep it concise (under 80 words). No preamble. Do not use paragraph numbers or citations of any kind.' },
   { k: 'nov', label: 'nov', title: 'Novel',             prompt: 'Identify what in this passage is most likely to be new, surprising, or unfamiliar to an educated general reader — facts, terms, claims, or ideas they probably do not already know. Present 3-6 items as short bullets, each starting with the term or claim in bold-free plain text followed by a colon and a brief explanation. Skip anything commonly known. No preamble.' },
 ];
 function cardTask(k) {
@@ -1058,7 +1063,7 @@ function buildCard(opts) {
   function renderRefs(text) {
     refsEl.innerHTML = '';
     var nums = [];
-    if (opts.cites && text) {
+    if (opts.cites && text && !cardTask(activeKey).noCite) {
       var re = /#(\d+)/g, m;
       while ((m = re.exec(text))) {
         var n = parseInt(m[1], 10);
@@ -1107,7 +1112,10 @@ function buildCard(opts) {
     show(k);
     var src = opts.getText();
     var sys = typeof t.prompt === 'function' ? t.prompt(src) : t.prompt;
-    if (opts.cites) sys += CITE_RULE;
+    if (opts.cites && !t.noCite) sys += CITE_RULE;
+    // Strip the [#N] paragraph markers so a no-cite task never sees numbers it
+    // could echo back into its answer.
+    if (opts.cites && t.noCite) src = src.replace(/^\[#\d+\]\s*/gm, '');
     llmComplete(sys, src)
       .then(function (out) {
         tab.text = out; tab.pending = '';
@@ -1547,9 +1555,8 @@ function applyParaHighlights(inner, ci) {
 }
 
 // ── Paragraph context menu (long-press / right-click) ────────────────────────
-// Replaces the old "auto-advance paragraphs" setting: instead of a fixed
-// global count, each paragraph lets you pick how many to read aloud from
-// there (or toggle it as a favorite) on demand.
+// Long-pressing a paragraph offers only the favorite toggle; multi-paragraph
+// TTS moved to a long-press on the ▼ nav button (see showTtsCountMenu).
 function hideParaCtxMenu() {
   var m = document.getElementById('para-ctx-menu');
   if (m) m.style.display = 'none';
@@ -1567,17 +1574,40 @@ function showParaCtxMenu(x, y, wrap, ci, bidx) {
     hideParaCtxMenu();
   };
   m.appendChild(favBtn);
-  m.appendChild(document.createElement('hr'));
+
+  m.style.display = 'flex';
+  m.style.left = Math.min(x, window.innerWidth - 190) + 'px';
+  m.style.top = Math.min(y, window.innerHeight - 250) + 'px';
+}
+
+// Multi-paragraph TTS lives on a long-press (or right-click) of the ▼ button,
+// not on the paragraphs themselves — long-pressing text was too easy to trigger
+// by accident while scrolling.
+function showTtsCountMenu(x, y) {
+  var arr = proseWraps();
+  if (!arr.length) return;
+  var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
+  if (idx === -1) {
+    var vis = getVisibleWrap(arr);
+    idx = vis ? arr.indexOf(vis) : 0;
+  }
+  var wrap = arr[idx] || arr[0];
+
+  var m = document.getElementById('para-ctx-menu');
+  m.innerHTML = '';
 
   function startTts(remaining) {
     hideParaCtxMenu();
     clearParaFocus();
-    lastActiveWrap = wrap; lastActiveCi = ci; lastActiveBidx = bidx;
+    lastActiveWrap = wrap;
+    lastActiveCi = chIdx;
+    lastActiveBidx = parseInt(wrap.dataset.bidx, 10);
     updateParaNav();
-    saveLastPos(ci, bidx);
+    saveLastPos(lastActiveCi, lastActiveBidx);
     wrap.classList.remove('para-spoke');
     startParaChainTts(wrap, remaining);
   }
+
   [1, 2, 3, 4].forEach(function (n) {
     var b = document.createElement('button');
     b.textContent = 'TTS for ' + n + (n === 1 ? ' paragraph' : ' paragraphs');
@@ -1590,8 +1620,9 @@ function showParaCtxMenu(x, y, wrap, ci, bidx) {
   m.appendChild(untilB);
 
   m.style.display = 'flex';
-  m.style.left = Math.min(x, window.innerWidth - 190) + 'px';
-  m.style.top = Math.min(y, window.innerHeight - 250) + 'px';
+  var w = 190, h = 210;
+  m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
 }
 
 document.addEventListener('mousedown', function (e) {
@@ -1930,6 +1961,10 @@ function goChapter(i, skipScrollReset) {
   applyRead(inner, i);
   if (!skipScrollReset) document.getElementById('chapter-content').scrollTop = 0;
   buildNav();
+  // The updateParaNav() at the top of goChapter ran against the *previous*
+  // chapter's DOM (empty on first load), which left the ⤒/⤓ jump buttons
+  // permanently disabled. Re-run it now that this chapter's wraps exist.
+  updateParaNav();
 }
 
 function buildNav() {
@@ -2437,10 +2472,12 @@ document.addEventListener('DOMContentLoaded', function () {
   document.getElementById('overlay').onclick = closeSidebar;
 
   // ── Para-nav buttons ──
+  // Top/end jumps resolve their target off the prose list alone, so they work
+  // with nothing focused, spoken or selected.
   document.getElementById('para-top-btn').onclick = function () {
-    var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
-    if (!wraps.length) return;
-    goToWrap(wraps[0], true);
+    var arr = proseWraps();
+    if (!arr.length) { document.getElementById('chapter-content').scrollTop = 0; return; }
+    goToWrap(arr[0], true);
   };
   document.getElementById('tts-stop-btn').onclick = function () {
     stopAllTts();
@@ -2449,13 +2486,47 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   };
   document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
-  document.getElementById('para-dn-btn').onclick = function () { paraNavGo(1); };
   document.getElementById('para-sho-btn').onclick = function () { shoFocusedAndSpeak(); };
   document.getElementById('para-end-btn').onclick = function () {
-    var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
-    if (!wraps.length) return;
-    goToWrap(wraps[wraps.length - 1], true);
+    var arr = proseWraps();
+    if (!arr.length) return;
+    goToWrap(arr[arr.length - 1], true);
   };
+
+  // ▼: tap = next paragraph, long-press / right-click = multi-paragraph TTS.
+  var dnBtn = document.getElementById('para-dn-btn');
+  var dnStart = { x: 0, y: 0 };
+  var dnTimer = null;
+  var dnLong = false;
+  dnBtn.addEventListener('pointerdown', function (e) {
+    dnStart = { x: e.clientX, y: e.clientY };
+    dnLong = false;
+    clearTimeout(dnTimer);
+    dnTimer = setTimeout(function () {
+      dnLong = true;
+      var r = dnBtn.getBoundingClientRect();
+      showTtsCountMenu(r.left - 200, r.top);
+      if (navigator.vibrate) navigator.vibrate(40);
+    }, 600);
+  });
+  dnBtn.addEventListener('pointermove', function (e) {
+    if (Math.abs(e.clientX - dnStart.x) > 8 || Math.abs(e.clientY - dnStart.y) > 8) clearTimeout(dnTimer);
+  });
+  dnBtn.addEventListener('pointercancel', function () { clearTimeout(dnTimer); });
+  dnBtn.addEventListener('pointerleave', function () { clearTimeout(dnTimer); });
+  dnBtn.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+    clearTimeout(dnTimer);
+    dnLong = true;
+    var r = dnBtn.getBoundingClientRect();
+    showTtsCountMenu(r.left - 200, r.top);
+  });
+  dnBtn.addEventListener('pointerup', function () { clearTimeout(dnTimer); });
+  dnBtn.onclick = function () {
+    if (dnLong) { dnLong = false; return; }
+    paraNavGo(1);
+  };
+  dnBtn.title = 'Next paragraph — hold for multi-paragraph TTS';
 
   // ── Sidebar tabs ──
   var SIDEBAR_TABS = [
