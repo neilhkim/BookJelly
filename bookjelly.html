@@ -656,6 +656,11 @@ var lastActiveWrap = null;
 var lastActiveCi = -1;
 var lastActiveBidx = -1;
 var focusedWrap = null;
+// True once the reader has moved the ▲/▼ focus by hand while TTS is playing.
+// The speech chain then keeps running on its own paragraphs without stealing
+// the focus or the scroll position back. Cleared whenever TTS is (re)started
+// deliberately or stopped.
+var paraFocusDetached = false;
 
 function clearParaFocus() {
   if (focusedWrap) { focusedWrap.classList.remove('para-focused'); focusedWrap = null; }
@@ -759,6 +764,7 @@ var BLOCK_SEL = 'p, blockquote, h1, h2, h3, h4, h5, h6';
 function blockOf(wrap) { return wrap.querySelector(BLOCK_SEL) || wrap.firstElementChild; }
 
 function speakWrap(wrap, textEl) {
+  paraFocusDetached = false;
   if (wrap.classList.contains('tts-initiated')) { stopAllTts(); return; }
   stopAllTts();
   wrap.classList.add('speaking', 'tts-initiated'); currentSpeakingWrap = wrap;
@@ -781,7 +787,9 @@ function startParaChainTts(wrap, remaining) {
   var ci = wrap.dataset.ci;
   wrap.classList.add('speaking', 'tts-initiated');
   currentSpeakingWrap = wrap;
-  scrollElToTop(wrap, true);
+  // While the reader has browsed away with ▲/▼, the chain keeps reading but
+  // stops dragging the viewport back to whatever it is speaking.
+  if (!paraFocusDetached) scrollElToTop(wrap, true);
   ttsSpeak((wrap.querySelector('p, blockquote') || wrap.firstElementChild).textContent)
     .then(function () {
       wrap.classList.remove('speaking', 'paused');
@@ -795,13 +803,16 @@ function startParaChainTts(wrap, remaining) {
       var idx = allWraps.indexOf(wrap);
       if (idx >= 0 && idx + 1 < allWraps.length) {
         // Keep the nav anchored to what is actually being read, so ↑/↓ resume
-        // from the current paragraph rather than where the chain began.
+        // from the current paragraph rather than where the chain began — unless
+        // the reader has already moved the focus somewhere else by hand.
         var nextWrap = allWraps[idx + 1];
-        lastActiveWrap = nextWrap;
-        lastActiveCi = parseInt(ci, 10);
-        lastActiveBidx = parseInt(nextWrap.dataset.bidx, 10);
-        updateParaNav();
-        saveLastPos(lastActiveCi, lastActiveBidx);
+        if (!paraFocusDetached) {
+          lastActiveWrap = nextWrap;
+          lastActiveCi = parseInt(ci, 10);
+          lastActiveBidx = parseInt(nextWrap.dataset.bidx, 10);
+          updateParaNav();
+          saveLastPos(lastActiveCi, lastActiveBidx);
+        }
         startParaChainTts(nextWrap, remaining - 1);
       }
     })
@@ -1598,6 +1609,7 @@ function showTtsCountMenu(x, y) {
 
   function startTts(remaining) {
     hideParaCtxMenu();
+    paraFocusDetached = false;
     clearParaFocus();
     lastActiveWrap = wrap;
     lastActiveCi = chIdx;
@@ -1674,6 +1686,7 @@ function renderBook(b) {
 
 // ── Render chapter ────────────────────────────────────────────────────────────
 function goChapter(i, skipScrollReset) {
+  paraFocusDetached = false;
   stopAllTts();
   clearParaFocus();
   lastActiveWrap = null; lastActiveCi = -1; lastActiveBidx = -1;
@@ -1794,6 +1807,7 @@ function goChapter(i, skipScrollReset) {
 
             // Any other click starts TTS right away — reading by eye is
             // tracked separately through the ✓ button.
+            paraFocusDetached = false;
             clearParaFocus();
             lastActiveWrap = capturedWrap;
             lastActiveCi = i;
@@ -2100,8 +2114,8 @@ function paraNavGo(dir) {
 // Pass silent=true to always just jump/highlight, regardless of paraNavMode
 // (used by the top/bottom jump buttons, which should never start TTS).
 function goToWrap(target, silent) {
-  stopAllTts();
   if (!silent && (cfg.paraNavMode || 'focus') === 'tts') {
+    paraFocusDetached = false;
     clearParaFocus();
     lastActiveWrap = target;
     lastActiveCi = chIdx;
@@ -2112,6 +2126,9 @@ function goToWrap(target, silent) {
     target.classList.remove('para-spoke');
     startParaChainTts(target, 0);
   } else {
+    // Focus-only navigation must never interrupt speech: if something is being
+    // read, let it keep going and just move the selection independently.
+    if (currentSpeakingWrap || ttsIsPaused) paraFocusDetached = true;
     setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
   }
 }
@@ -2480,6 +2497,7 @@ document.addEventListener('DOMContentLoaded', function () {
     goToWrap(arr[0], true);
   };
   document.getElementById('tts-stop-btn').onclick = function () {
+    paraFocusDetached = false;
     stopAllTts();
     document.querySelectorAll('.para-wrap.speaking, .para-wrap.paused').forEach(function (w) {
       w.classList.remove('speaking', 'paused', 'tts-initiated');
