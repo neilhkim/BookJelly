@@ -355,6 +355,11 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   padding: 8px 10px;
 }
 .note-area.show { display: block; }
+/* Notes are off by default (Settings ▸ Display ▸ Notes): hide both the 📝 Note
+   hover button and any already-written note body. The notes themselves are
+   untouched in storage — flipping the setting back brings them straight back. */
+body.hide-notes .para-actions,
+body.hide-notes .note-area { display: none !important; }
 .note-ta {
   width: 100%; font: 13px/1.6 inherit; color: var(--text);
   background: transparent; border: none; resize: vertical;
@@ -474,7 +479,11 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   width: 64px; height: 64px; font-size: 30px; font-weight: 700;
   background: var(--accent-dim); border: 2px solid var(--accent); color: var(--accent);
   box-shadow: 0 4px 18px rgba(0,0,0,.45);
-  opacity: .5; transition: opacity .15s;
+  /* Kept quite faint at rest: the arrows sit on top of the text column, so
+     anything more opaque hides the words behind them. */
+  opacity: .28; transition: opacity .15s;
+  background: color-mix(in srgb, var(--accent-dim) 45%, transparent);
+  backdrop-filter: none;
 }
 #para-nav #para-up-btn:hover:not(:disabled), #para-nav #para-dn-btn:hover:not(:disabled),
 #para-nav #para-up-btn:active:not(:disabled), #para-nav #para-dn-btn:active:not(:disabled) {
@@ -482,7 +491,22 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   color: var(--accent); border-color: var(--accent);
   opacity: .85;
 }
-#para-nav #para-up-btn:disabled, #para-nav #para-dn-btn:disabled { opacity: .22; }
+/* Nothing left to move to in that direction — hide the arrow entirely rather
+   than leaving a dead grey disc sitting over the text. visibility (not display)
+   keeps the rest of the stack from jumping around. */
+#para-nav #para-up-btn:disabled, #para-nav #para-dn-btn:disabled { visibility: hidden; }
+/* ↑/↓ mode toggle (focus vs TTS) — pulled out of Settings so it can be flipped
+   mid-read without opening the panel. */
+#para-nav #para-mode-btn {
+  width: 36px; height: 30px; border-radius: 15px; font-size: 13px;
+  opacity: .6; border-color: var(--line);
+}
+#para-nav #para-mode-btn:hover { opacity: 1; }
+#para-nav #para-mode-btn.tts {
+  color: var(--tts); border-color: var(--tts);
+  background: color-mix(in srgb, var(--tts) 16%, var(--card));
+  opacity: .85;
+}
 /* Stop-all-TTS button */
 #para-nav #tts-stop-btn {
   width: 40px; height: 40px; font-size: 17px;
@@ -588,6 +612,7 @@ body.ai-text-normal .ai-result { font-size: inherit; }
 
 <!-- Floating para-nav -->
 <div id="para-nav">
+  <button id="para-mode-btn" title="↑/↓ button action">⦿</button>
   <button id="para-top-btn" title="Jump to first paragraph" disabled>⤒</button>
   <button id="para-up-btn" title="Previous paragraph" disabled>▲</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
@@ -2096,6 +2121,21 @@ function updateParaNav() {
   if (shoBtn) shoBtn.disabled = !arr[idx].querySelector('.ai-sum-btn');
 }
 
+// ↑/↓ mode ('focus' | 'tts') — the floating toggle and the Settings select are
+// two views of the same cfg value, so each one refreshes the other.
+function syncParaModeBtn() {
+  var b = document.getElementById('para-mode-btn');
+  var tts = (cfg.paraNavMode || 'focus') === 'tts';
+  if (b) {
+    b.classList.toggle('tts', tts);
+    b.textContent = tts ? '🔊' : '⦿';
+    b.title = tts ? '↑/↓ read aloud (click for focus-only)'
+                  : '↑/↓ jump & highlight (click to read aloud)';
+  }
+  var s = document.getElementById('cfg-paranav-sel');
+  if (s) s.value = tts ? 'tts' : 'focus';
+}
+
 function paraNavGo(dir) {
   var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
   var arr = Array.prototype.slice.call(wraps);
@@ -2344,8 +2384,15 @@ function buildSettings() {
     [['small', 'Small (default)'], ['normal', 'Same as reading text']], 'small',
     function (v) { document.body.classList.toggle('ai-text-normal', v === 'normal'); }));
   document.body.classList.toggle('ai-text-normal', cfg.aiTextSize === 'normal');
+  row('Notes', sel('showNotes', [['hide', 'Hidden'], ['show', 'Show note button & notes']], 'hide',
+    function (v) { document.body.classList.toggle('hide-notes', v !== 'show'); }));
+  document.body.classList.toggle('hide-notes', (cfg.showNotes || 'hide') !== 'show');
   h('Navigation');
-  row('↑/↓ button action', sel('paraNavMode', [['focus', 'Focus (jump & highlight)'], ['tts', 'TTS (read aloud)']], 'focus'));
+  var navSel = sel('paraNavMode', [['focus', 'Focus (jump & highlight)'], ['tts', 'TTS (read aloud)']], 'focus',
+    function () { syncParaModeBtn(); });
+  navSel.id = 'cfg-paranav-sel';
+  row('↑/↓ button action', navSel);
+  syncParaModeBtn();
 
   if (cfg.fontSize) document.getElementById('content-inner').style.fontSize = cfg.fontSize + 'px';
 
@@ -2503,6 +2550,13 @@ document.addEventListener('DOMContentLoaded', function () {
       w.classList.remove('speaking', 'paused', 'tts-initiated');
     });
   };
+  var modeBtn = document.getElementById('para-mode-btn');
+  if (modeBtn) modeBtn.onclick = function () {
+    cfg.paraNavMode = (cfg.paraNavMode || 'focus') === 'tts' ? 'focus' : 'tts';
+    saveCfg();
+    syncParaModeBtn();
+  };
+  syncParaModeBtn();
   document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
   document.getElementById('para-sho-btn').onclick = function () { shoFocusedAndSpeak(); };
   document.getElementById('para-end-btn').onclick = function () {
