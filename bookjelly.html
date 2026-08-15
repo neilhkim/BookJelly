@@ -2305,6 +2305,27 @@ function buildSettings() {
     s.oninput = function () { cfg[key] = s.value; saveCfg(); v.textContent = s.value + unit; if (onChange) onChange(s.value); };
     d.appendChild(l); d.appendChild(s); d.appendChild(v); panel.appendChild(d);
   }
+  // Slider restricted to a fixed list of values; the slider position is the
+  // index into `vals`, so only those values are ever stored.
+  function stepsRow(label, key, vals, def, unit) {
+    var d = document.createElement('div'); d.className = 'cfg-row';
+    var l = document.createElement('label'); l.textContent = label;
+    var cur = parseFloat(cfg[key]);
+    if (!(cur > 0)) cur = def;
+    // Snap any previously-stored value to the nearest allowed step.
+    var idx = 0;
+    vals.forEach(function (n, i) { if (Math.abs(n - cur) < Math.abs(vals[idx] - cur)) idx = i; });
+    var s = document.createElement('input');
+    s.type = 'range'; s.min = 0; s.max = vals.length - 1; s.step = 1; s.value = idx;
+    var v = document.createElement('span'); v.className = 'val';
+    function apply() {
+      var n = vals[parseInt(s.value, 10)];
+      cfg[key] = n; saveCfg(); v.textContent = n.toFixed(1) + unit;
+    }
+    apply();
+    s.oninput = apply;
+    d.appendChild(l); d.appendChild(s); d.appendChild(v); panel.appendChild(d);
+  }
   function h(t) { var el = document.createElement('h3'); el.textContent = t; panel.appendChild(el); }
 
   h('LLM');
@@ -2419,7 +2440,7 @@ function buildSettings() {
   })();
   h('Display');
   sliderRow('Font size', 'fontSize', 12, 56, 4, 16, 'px', function (v) { document.getElementById('content-inner').style.fontSize = v + 'px'; });
-  sliderRow('TTS speed', 'ttsRate', 0.5, 2.5, 0.1, 1, '×', null);
+  stepsRow('TTS speed', 'ttsRate', [0.8, 0.9, 1.0, 1.1, 1.2, 1.4, 1.7, 2.0], 1, '×');
   sliderRow('Min words for note/summarize', 'minParaWords', 0, 100, 5, 20, ' words', function () {
     if (book) goChapter(chIdx, true);
   });
