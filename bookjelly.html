@@ -1640,6 +1640,11 @@ function showTtsCountMenu(x, y) {
   if (idx === -1) {
     var vis = getVisibleWrap(arr);
     idx = vis ? arr.indexOf(vis) : 0;
+  } else if ((cfg.paraNavMode || 'focus') === 'tts' && idx + 1 < arr.length) {
+    // In TTS mode the active card is the one already spoken, so start from the
+    // next one — matching what a plain tap on ▼ would read. In focus mode the
+    // active card hasn't been read yet, so start from it.
+    idx++;
   }
   var wrap = arr[idx] || arr[0];
 
