@@ -1659,9 +1659,10 @@ function showTtsCountMenu(x, y) {
     startParaChainTts(wrap, remaining);
   }
 
-  [1, 2, 3, 4].forEach(function (n) {
+  // No 1-paragraph entry: that's just a tap on the paragraph itself.
+  [2, 3, 4, 6, 10].forEach(function (n) {
     var b = document.createElement('button');
-    b.textContent = 'TTS for ' + n + (n === 1 ? ' paragraph' : ' paragraphs');
+    b.textContent = 'TTS for ' + n + ' paragraphs';
     b.onclick = function (e) { e.stopPropagation(); startTts(n - 1); };
     m.appendChild(b);
   });
@@ -1671,7 +1672,7 @@ function showTtsCountMenu(x, y) {
   m.appendChild(untilB);
 
   m.style.display = 'flex';
-  var w = 190, h = 210;
+  var w = 190, h = 250;
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
   m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
 }
