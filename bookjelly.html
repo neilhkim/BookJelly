@@ -487,7 +487,8 @@ body.ai-text-normal .ai-result { font-size: inherit; }
 }
 #para-nav #para-up-btn:hover:not(:disabled), #para-nav #para-dn-btn:hover:not(:disabled),
 #para-nav #para-up-btn:active:not(:disabled), #para-nav #para-dn-btn:active:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 45%, var(--accent-dim));
+  /* Brighten the ring, not the fill — a solid disc hides the words behind it. */
+  background: color-mix(in srgb, var(--accent-dim) 45%, transparent);
   color: var(--accent); border-color: var(--accent);
   opacity: .85;
 }
@@ -511,11 +512,18 @@ body.ai-text-normal .ai-result { font-size: inherit; }
 #para-nav #tts-stop-btn {
   width: 40px; height: 40px; font-size: 17px;
   border-color: var(--tts); color: var(--tts);
-  background: color-mix(in srgb, var(--tts) 16%, var(--card));
+  /* Sits over the text column like the arrows do, so keep it very faint at
+     rest and only bring it up on hover. */
+  background: color-mix(in srgb, var(--tts) 8%, transparent);
+  box-shadow: none;
+  opacity: .55; transition: opacity .15s;
 }
-#para-nav #tts-stop-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--tts) 40%, var(--card));
+#para-nav #tts-stop-btn:hover:not(:disabled),
+#para-nav #tts-stop-btn:active:not(:disabled) {
+  /* Outline only — filling the disc would blot out the text underneath. */
+  background: color-mix(in srgb, var(--tts) 18%, transparent);
   border-color: var(--tts); color: var(--tts);
+  opacity: 1;
 }
 /* Top/end jump buttons: smaller, muted */
 #para-nav #para-top-btn, #para-nav #para-end-btn {
