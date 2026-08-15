@@ -1010,7 +1010,7 @@ var CARD_TASKS = [
   { k: 'exa', label: 'exa', title: 'Key example',      prompt: 'Pick the single most important concrete example, illustration, case or anecdote in the text and lay it out in detail (100-180 words): what it is, the specifics, and the point it makes. Only if several examples are genuinely essential, cover up to three, each as its own short paragraph starting with a bolded-free short label and a colon. Do not summarize the whole text, and no preamble. If the text contains no example, say so in one sentence.' },
   // ESL helper: picks out the hard vocabulary rather than restating the passage,
   // so it stays useful next to the summary tasks instead of duplicating them.
-  { k: 'wor', label: 'wor', title: 'Hard words', noCite: true, prompt: 'You are helping an ESL (English as a second language) reader. Pick the 4-8 hardest words, phrasal verbs, idioms, or figurative expressions in the text — the ones a non-native speaker would most likely stumble on. Skip anything a basic learner already knows. List each on its own line as: the word or expression, an em dash, a plain-English meaning AS USED HERE (not a dictionary dump), and where helpful a short natural example sentence. If the text has no difficult vocabulary, say so in one sentence. No preamble, no citations or paragraph numbers.' },
+  { k: 'esl', label: 'esl', title: 'Hard words', noCite: true, prompt: 'You are helping an ESL (English as a second language) reader. Pick the 4-8 hardest words, phrasal verbs, idioms, or figurative expressions in the text — the ones a non-native speaker would most likely stumble on. Skip anything a basic learner already knows. List each on its own line as: the word or expression, an em dash, a plain-English meaning AS USED HERE (not a dictionary dump), and where helpful a short natural example sentence. If the text has no difficult vocabulary, say so in one sentence. No preamble, no citations or paragraph numbers.' },
   { k: 'exp', label: 'exp', title: 'Explain',        prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
   // noCite: a witty retelling reads badly peppered with (#N) citations, so this
   // task gets un-numbered source text and no reference chips.
@@ -1024,7 +1024,7 @@ function cardTask(k) {
 // Same button set everywhere a card appears — chapter summary, paragraph
 // card, "until/from here" cards — so the only difference is which task
 // (sum vs. fun) a card is opened with.
-var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'wor', 'exa', 'nov'];
+var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'esl', 'exa', 'nov'];
 
 // Paragraph numbers shown to the user are 1-based positions among the prose
 // paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
@@ -1180,7 +1180,7 @@ function buildCard(opts) {
 
   // Task buttons: new tab → generate; existing inactive tab → switch;
   // existing active tab → regenerate.
-  (opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'wor', 'exa']).forEach(function (k) {
+  (opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa']).forEach(function (k) {
     var t = cardTask(k);
     var b = document.createElement('button');
     b.textContent = t.label;
@@ -1892,6 +1892,30 @@ function goChapter(i, skipScrollReset) {
           };
         })(blk, wrap, currentBidx);
 
+        // ESL vocabulary help, one tap from the bar — the task most useful
+        // mid-paragraph, so it sits alongside smrz rather than behind it.
+        var eslBtn2 = document.createElement('button');
+        eslBtn2.className = 'ai-sum-btn';
+        eslBtn2.textContent = '📖 esl';
+        eslBtn2.title = 'Hard words in this paragraph';
+        (function (b2, w, capturedBidx) {
+          eslBtn2.onclick = function (e) {
+            e.stopPropagation();
+            var existing = w.querySelector('.card-esl');
+            if (existing) { existing.remove(); return; }
+            var c = buildCard({
+              getText: function () { return b2.textContent; },
+              ci: i, bidx: 'e' + capturedBidx, srcLabel: 'paragraph',
+              buttons: CARD_BUTTONS,
+              initial: 'esl', inline: true,
+            });
+            c.classList.add('card-esl');
+            var aiBarEl = w.querySelector('.para-ai-bar');
+            if (aiBarEl && aiBarEl.nextSibling) w.insertBefore(c, aiBarEl.nextSibling);
+            else w.insertBefore(c, w.firstChild);
+          };
+        })(blk, wrap, currentBidx);
+
         var untilBtn2 = document.createElement('button');
         untilBtn2.className = 'ai-until-btn';
         untilBtn2.textContent = '|->sum.';
@@ -1916,7 +1940,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textUntilHere,
               ci: i, bidx: 'u' + capturedBidx, srcLabel: 'read so far',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'wor', 'exa', 'nov'],
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'esl', 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-until');
@@ -1950,7 +1974,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textFromHere,
               ci: i, bidx: 'f' + capturedBidx2, srcLabel: 'from here to end',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'wor', 'exa', 'nov'],
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'esl', 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-from');
@@ -1961,6 +1985,7 @@ function goChapter(i, skipScrollReset) {
         })(currentBidx, wrap);
 
         if (isSubstantial) aiBar.appendChild(sumBtn2);
+        if (isSubstantial) aiBar.appendChild(eslBtn2);
         aiBar.appendChild(untilBtn2);
         aiBar.appendChild(fromBtn2);
         // Prepend the AI bar so it sits above the paragraph text.
