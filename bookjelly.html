@@ -213,6 +213,9 @@ select, input[type=text], input[type=password] {
 .para-ai-bar .ai-until-btn {
   font-size: 11px; padding: 2px 8px; border-radius: 5px; color: var(--dim);
 }
+/* Labels are abbreviated so the whole bar fits one line; never break a label
+   mid-word, and let flex-wrap above handle only the truly narrow cases. */
+.para-ai-bar button { white-space: nowrap; }
 .para-ai-bar .ai-until-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-dim); }
 
 /* ── Paragraph number badge ── */
@@ -1005,7 +1008,10 @@ var CARD_TASKS = [
   { k: 'tra', label: 'tra', title: 'Translate EN↔KR',  prompt: 'If the text is in English summarize it in Korean (80-120 words). If it is in Korean summarize it in English (80-120 words). Plain prose, no preamble.' },
   { k: 'bul', label: 'bul', title: 'Bullets',          prompt: 'Summarize as 4-6 bullet points. Each bullet is one sentence. No preamble.' },
   { k: 'exa', label: 'exa', title: 'Key example',      prompt: 'Pick the single most important concrete example, illustration, case or anecdote in the text and lay it out in detail (100-180 words): what it is, the specifics, and the point it makes. Only if several examples are genuinely essential, cover up to three, each as its own short paragraph starting with a bolded-free short label and a colon. Do not summarize the whole text, and no preamble. If the text contains no example, say so in one sentence.' },
-  { k: 'exp', label: 'exp', title: 'Explain',          prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
+  // ESL helper: picks out the hard vocabulary rather than restating the passage,
+  // so it stays useful next to the summary tasks instead of duplicating them.
+  { k: 'wor', label: 'wor', title: 'Hard words', noCite: true, prompt: 'You are helping an ESL (English as a second language) reader. Pick the 4-8 hardest words, phrasal verbs, idioms, or figurative expressions in the text — the ones a non-native speaker would most likely stumble on. Skip anything a basic learner already knows. List each on its own line as: the word or expression, an em dash, a plain-English meaning AS USED HERE (not a dictionary dump), and where helpful a short natural example sentence. If the text has no difficult vocabulary, say so in one sentence. No preamble, no citations or paragraph numbers.' },
+  { k: 'exp', label: 'exp', title: 'Explain',        prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
   // noCite: a witty retelling reads badly peppered with (#N) citations, so this
   // task gets un-numbered source text and no reference chips.
   { k: 'fun', label: 'fun', title: 'Fun',              noCite: true, prompt: 'Retell this in a witty, fun, and engaging way — add a spark of humor, a surprising angle, or a vivid analogy that makes it intriguing. Keep it concise (under 80 words). No preamble. Do not use paragraph numbers or citations of any kind.' },
@@ -1018,7 +1024,7 @@ function cardTask(k) {
 // Same button set everywhere a card appears — chapter summary, paragraph
 // card, "until/from here" cards — so the only difference is which task
 // (sum vs. fun) a card is opened with.
-var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'exa', 'nov'];
+var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'wor', 'exa', 'nov'];
 
 // Paragraph numbers shown to the user are 1-based positions among the prose
 // paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
@@ -1174,7 +1180,7 @@ function buildCard(opts) {
 
   // Task buttons: new tab → generate; existing inactive tab → switch;
   // existing active tab → regenerate.
-  (opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'exa']).forEach(function (k) {
+  (opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'wor', 'exa']).forEach(function (k) {
     var t = cardTask(k);
     var b = document.createElement('button');
     b.textContent = t.label;
@@ -1740,7 +1746,8 @@ function goChapter(i, skipScrollReset) {
   var sumBar = document.createElement('div');
   sumBar.className = 'sum-bar';
   var sumBtn = document.createElement('button');
-  sumBtn.textContent = '✦ Summarize chapter';
+  sumBtn.textContent = '✦ smrz ch.';
+  sumBtn.title = 'Summarize this chapter';
   var funBtn = document.createElement('button');
   funBtn.textContent = '🎉 Fun!';
   funBtn.title = 'Retell the chapter in a witty, fun way';
@@ -1864,7 +1871,8 @@ function goChapter(i, skipScrollReset) {
 
         var sumBtn2 = document.createElement('button');
         sumBtn2.className = 'ai-sum-btn';
-        sumBtn2.textContent = '✦ Summarize';
+        sumBtn2.textContent = '✦ smrz';
+        sumBtn2.title = 'Summarize this paragraph';
         (function (b2, w, capturedBidx) {
           sumBtn2.onclick = function (e) {
             e.stopPropagation();
@@ -1886,7 +1894,8 @@ function goChapter(i, skipScrollReset) {
 
         var untilBtn2 = document.createElement('button');
         untilBtn2.className = 'ai-until-btn';
-        untilBtn2.textContent = 'sum. until here';
+        untilBtn2.textContent = '|->sum.';
+        untilBtn2.title = 'Summarize from the chapter start until here';
         (function (capturedBidx, w) {
           function textUntilHere() {
             var picked = [];
@@ -1907,7 +1916,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textUntilHere,
               ci: i, bidx: 'u' + capturedBidx, srcLabel: 'read so far',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'wor', 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-until');
@@ -1919,7 +1928,8 @@ function goChapter(i, skipScrollReset) {
 
         var fromBtn2 = document.createElement('button');
         fromBtn2.className = 'ai-until-btn';
-        fromBtn2.textContent = 'sum. from here';
+        fromBtn2.textContent = 'sum.->|';
+        fromBtn2.title = 'Summarize from here to the chapter end';
         (function (capturedBidx2, w2) {
           function textFromHere() {
             var picked = [];
@@ -1940,7 +1950,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textFromHere,
               ci: i, bidx: 'f' + capturedBidx2, srcLabel: 'from here to end',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'exa', 'nov'],
+              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'wor', 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-from');
