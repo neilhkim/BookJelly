@@ -1665,7 +1665,7 @@ function showTtsCountMenu(x, y) {
   }
 
   // No 1-paragraph entry: that's just a tap on the paragraph itself.
-  [2, 3, 4, 6, 10].forEach(function (n) {
+  [2, 3, 4, 5, 10, 20].forEach(function (n) {
     var b = document.createElement('button');
     b.textContent = 'TTS for ' + n + ' paragraphs';
     b.onclick = function (e) { e.stopPropagation(); startTts(n - 1); };
@@ -1677,7 +1677,7 @@ function showTtsCountMenu(x, y) {
   m.appendChild(untilB);
 
   m.style.display = 'flex';
-  var w = 190, h = 250;
+  var w = 190, h = 290;
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
   m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
 }
