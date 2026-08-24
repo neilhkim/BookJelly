@@ -1012,6 +1012,7 @@ var CARD_TASKS = [
   // so it stays useful next to the summary tasks instead of duplicating them.
   { k: 'esl', label: 'esl', title: 'Hard words', noCite: true, prompt: 'You are helping an ESL (English as a second language) reader. Pick the 4-8 hardest words, phrasal verbs, idioms, or figurative expressions in the text — the ones a non-native speaker would most likely stumble on. Skip anything a basic learner already knows. List each on its own line as: the word or expression, an em dash, a plain-English meaning AS USED HERE (not a dictionary dump), and where helpful a short natural example sentence. If the text has no difficult vocabulary, say so in one sentence. No preamble, no citations or paragraph numbers.' },
   { k: 'exp', label: 'exp', title: 'Explain',        prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
+  { k: 'par', label: 'par', title: 'Paraphrase', noCite: true, prompt: 'Paraphrase this passage sentence by sentence, in the exact same order, using simpler and easier language (shorter words, shorter sentences) while keeping the full meaning of every sentence. Do not summarize, skip, merge, or reorder any sentence. Plain prose, no preamble, no paragraph numbers or citations of any kind.' },
   // noCite: a witty retelling reads badly peppered with (#N) citations, so this
   // task gets un-numbered source text and no reference chips.
   { k: 'fun', label: 'fun', title: 'Fun',              noCite: true, prompt: 'Retell this in a witty, fun, and engaging way — add a spark of humor, a surprising angle, or a vivid analogy that makes it intriguing. Keep it concise (under 80 words). No preamble. Do not use paragraph numbers or citations of any kind.' },
@@ -1415,10 +1416,18 @@ async function parseEpub(buf) {
     if (!body) continue;
     body.querySelectorAll('script, style, link, nav').forEach(function (el) { el.remove(); });
     body.querySelectorAll('img').forEach(function (img) { img.setAttribute('onerror', "this.style.display='none'"); });
-    var firstH = body.querySelector('h1, h2, h3, h4');
-    var chTitle = (firstH && firstH.textContent.trim())
-      || (doc.querySelector('title') && doc.querySelector('title').textContent.trim())
-      || m.href.split('/').pop().replace(/\.x?html?$/i, '');
+    var headings = body.querySelectorAll('h1, h2, h3, h4, h5, h6');
+    var chTitle = '';
+    for (var hi = 0; hi < headings.length; hi++) {
+      var ht = headings[hi].textContent.replace(/\s+/g, ' ').trim();
+      if (ht) { chTitle = ht; break; }
+    }
+    if (!chTitle) {
+      var docTitleEl = doc.querySelector('title');
+      var docTitle = docTitleEl && docTitleEl.textContent.replace(/\s+/g, ' ').trim();
+      if (docTitle && docTitle !== bookTitle) chTitle = docTitle;
+    }
+    if (!chTitle) chTitle = m.href.split('/').pop().replace(/\.x?html?$/i, '');
     chapters.push({ title: chTitle, body: body, href: m.href });
   }
   if (!chapters.length) throw new Error('No readable chapters found in this EPUB.');
