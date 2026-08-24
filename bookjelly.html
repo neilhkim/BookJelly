@@ -503,13 +503,14 @@ body.ai-text-normal .ai-result { font-size: inherit; }
    mid-read without opening the panel. */
 #para-nav #para-mode-btn {
   width: 36px; height: 30px; border-radius: 15px; font-size: 13px;
-  opacity: .6; border-color: var(--line);
+  opacity: .3; border-color: var(--line);
+  background: color-mix(in srgb, var(--card) 45%, transparent);
 }
 #para-nav #para-mode-btn:hover { opacity: 1; }
 #para-nav #para-mode-btn.tts {
   color: var(--tts); border-color: var(--tts);
-  background: color-mix(in srgb, var(--tts) 16%, var(--card));
-  opacity: .65;
+  background: color-mix(in srgb, var(--tts) 16%, transparent);
+  opacity: .35;
 }
 /* Stop-all-TTS button */
 #para-nav #tts-stop-btn {
@@ -531,15 +532,16 @@ body.ai-text-normal .ai-result { font-size: inherit; }
 /* Top/end jump buttons: smaller, muted */
 #para-nav #para-top-btn, #para-nav #para-end-btn {
   width: 36px; height: 36px; font-size: 15px;
-  opacity: 0.65;
+  opacity: 0.3;
+  background: color-mix(in srgb, var(--card) 45%, transparent);
 }
 #para-nav #para-top-btn:hover:not(:disabled), #para-nav #para-end-btn:hover:not(:disabled) { opacity: 1; }
 /* Short-summary-and-TTS button: small, accent-tinted like the AI cards */
 #para-nav #para-sho-btn {
   width: 36px; height: 30px; border-radius: 15px; font-size: 11px; font-weight: 600;
   color: var(--accent); border-color: var(--accent-dim);
-  background: color-mix(in srgb, var(--accent-dim) 30%, var(--card));
-  opacity: 0.75;
+  background: color-mix(in srgb, var(--accent-dim) 30%, transparent);
+  opacity: 0.35;
 }
 #para-nav #para-sho-btn:hover:not(:disabled) { opacity: 1; }
 
