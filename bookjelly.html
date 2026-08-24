@@ -1800,6 +1800,8 @@ function goChapter(i, skipScrollReset) {
   }
   sumBtn.onclick = function () { openChapterCard('sum'); };
   funBtn.onclick = function () { openChapterCard('fun'); };
+  sumBtn.style.display = 'none';
+  funBtn.style.display = 'none';
   sumBar.appendChild(sumBtn);
   sumBar.appendChild(funBtn);
 
@@ -1810,8 +1812,8 @@ function goChapter(i, skipScrollReset) {
     while (partEnd < book.chapters.length && !book.chapters[partEnd].isPart) partEnd++;
     if (partEnd > i + 1) {
       var partBtn = document.createElement('button');
-      partBtn.textContent = '✦ smrz part';
-      partBtn.title = 'Summarize chapters ' + (i + 2) + '–' + partEnd + ' in this part';
+      partBtn.textContent = '✦ smrz part (can be costly, slow)';
+      partBtn.title = 'Summarize chapters ' + (i + 2) + '–' + partEnd + ' in this part — can be costly and slow';
       partBtn.onclick = function () {
         partBtn.disabled = true;
         var text = book.chapters.slice(i + 1, partEnd)
