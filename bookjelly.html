@@ -1443,7 +1443,12 @@ async function parseEpub(buf) {
       if (docTitle && docTitle.toLowerCase() !== bookTitle.toLowerCase()) chTitle = docTitle;
     }
     if (!chTitle) chTitle = m.href.split('/').pop().replace(/\.x?html?$/i, '');
-    chapters.push({ title: chTitle, body: body, href: m.href });
+    // Part/section dividers (e.g. a lone "I" / "PART ONE" page between real
+    // chapters) have almost no body text — flag them so the reader can offer
+    // a "summarize this part" action spanning the chapters that follow.
+    var bodyWordCount = body.textContent.trim() ? body.textContent.trim().split(/\s+/).length : 0;
+    var isPart = bodyWordCount <= 4;
+    chapters.push({ title: chTitle, body: body, href: m.href, isPart: isPart });
   }
   if (!chapters.length) throw new Error('No readable chapters found in this EPUB.');
   return { title: bookTitle, creator: bookCreator, chapters: chapters };
@@ -1797,6 +1802,31 @@ function goChapter(i, skipScrollReset) {
   funBtn.onclick = function () { openChapterCard('fun'); };
   sumBar.appendChild(sumBtn);
   sumBar.appendChild(funBtn);
+
+  // Part/section divider: offer to summarize every chapter until the next
+  // divider (or book end) instead of the divider's own near-empty body.
+  if (ch.isPart) {
+    var partEnd = i + 1;
+    while (partEnd < book.chapters.length && !book.chapters[partEnd].isPart) partEnd++;
+    if (partEnd > i + 1) {
+      var partBtn = document.createElement('button');
+      partBtn.textContent = '✦ smrz part';
+      partBtn.title = 'Summarize chapters ' + (i + 2) + '–' + partEnd + ' in this part';
+      partBtn.onclick = function () {
+        partBtn.disabled = true;
+        var text = book.chapters.slice(i + 1, partEnd)
+          .map(function (c) { return c.title + '\n\n' + c.body.textContent.trim(); })
+          .join('\n\n');
+        var card = buildCard({
+          getText: function () { return text; },
+          ci: i, bidx: null, srcLabel: 'Part: ' + ch.title,
+          buttons: CARD_BUTTONS, initial: 'sum', cites: false,
+        });
+        sumBar.after(card);
+      };
+      sumBar.appendChild(partBtn);
+    }
+  }
   inner.appendChild(sumBar);
 
   var blocks = ch.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, table, figure, img');
