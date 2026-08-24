@@ -1424,10 +1424,23 @@ async function parseEpub(buf) {
       var ht = headings[hi].textContent.replace(/\s+/g, ' ').trim();
       if (ht) { chTitle = ht; break; }
     }
+    // Some EPUBs (e.g. Calibre-converted) have no real heading tags — the
+    // chapter name is just the first short, bolded, all-caps-ish paragraph
+    // (GLOSSARY OF KEY TERMS, PROLOGUE, AI, ...). Catch that before falling
+    // back to <title>, which is often just the book title on every page.
+    if (!chTitle) {
+      var pEls = body.querySelectorAll('p, div');
+      for (var pi = 0; pi < pEls.length; pi++) {
+        var pt = pEls[pi].textContent.replace(/\s+/g, ' ').trim();
+        if (!pt) continue;
+        if (pt.length <= 60 && pEls[pi].querySelector('b, strong, .bold')) { chTitle = pt; }
+        break;
+      }
+    }
     if (!chTitle) {
       var docTitleEl = doc.querySelector('title');
       var docTitle = docTitleEl && docTitleEl.textContent.replace(/\s+/g, ' ').trim();
-      if (docTitle && docTitle !== bookTitle) chTitle = docTitle;
+      if (docTitle && docTitle.toLowerCase() !== bookTitle.toLowerCase()) chTitle = docTitle;
     }
     if (!chTitle) chTitle = m.href.split('/').pop().replace(/\.x?html?$/i, '');
     chapters.push({ title: chTitle, body: body, href: m.href });
