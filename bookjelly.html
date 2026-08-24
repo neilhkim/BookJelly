@@ -1027,7 +1027,7 @@ function cardTask(k) {
 // Same button set everywhere a card appears — chapter summary, paragraph
 // card, "until/from here" cards — so the only difference is which task
 // (sum vs. fun) a card is opened with.
-var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'esl', 'exa', 'nov'];
+var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'esl', 'exa', 'exp', 'par', 'nov'];
 
 // Paragraph numbers shown to the user are 1-based positions among the prose
 // paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
@@ -1800,8 +1800,6 @@ function goChapter(i, skipScrollReset) {
   }
   sumBtn.onclick = function () { openChapterCard('sum'); };
   funBtn.onclick = function () { openChapterCard('fun'); };
-  sumBtn.style.display = 'none';
-  funBtn.style.display = 'none';
   sumBar.appendChild(sumBtn);
   sumBar.appendChild(funBtn);
 
@@ -1838,6 +1836,7 @@ function goChapter(i, skipScrollReset) {
   var pnum = 0;
   // Paragraphs shorter than this keep TTS + navigation but drop note/summarize.
   var MIN_WORDS_FOR_TOOLS = parseInt(cfg.minParaWords, 10) || 20;
+  var substantialCount = 0;
   if (!blocks.length) {
     var fb = document.createElement('div');
     fb.innerHTML = ch.body.innerHTML;
@@ -1860,6 +1859,7 @@ function goChapter(i, skipScrollReset) {
       // Headings ride along in the reading chain but never carry AI tools.
       var isHeading = /^h[1-6]$/.test(tag);
       var isSubstantial = !isHeading && wordCount >= MIN_WORDS_FOR_TOOLS;
+      if (isSubstantial) substantialCount++;
 
       if ((tag === 'p' || tag === 'blockquote' || isHeading) && paraText) {
         wrap.classList.add('prose');
@@ -2099,6 +2099,9 @@ function goChapter(i, skipScrollReset) {
       inner.appendChild(wrap);
     });
   }
+
+  sumBtn.style.display = substantialCount >= 2 ? '' : 'none';
+  funBtn.style.display = substantialCount >= 2 ? '' : 'none';
 
   applyHighlights(inner, i);
   applyParaHighlights(inner, i);
