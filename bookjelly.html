@@ -861,8 +861,21 @@ function startParaChainTts(wrap, remaining) {
     });
 }
 
+// TTS reads "#3" as "number 3" and "#3-#5" as "number 3 dash number 5" —
+// spell citations out as "card N" / "card N to M" / "card N, M and O" instead.
+function spokenCites(text) {
+  text = text.replace(/\((#\d+(?:\s*[-,]\s*#?\d+)*)\)/g, function (whole, inner) {
+    var nums = inner.match(/\d+/g);
+    if (!nums) return whole;
+    if (nums.length === 1) return 'card ' + nums[0];
+    if (/-/.test(inner) && nums.length === 2) return 'card ' + nums[0] + ' to ' + nums[1];
+    return 'card ' + nums.slice(0, -1).join(', ') + ' and ' + nums[nums.length - 1];
+  });
+  return text.replace(/#(\d+)/g, 'card $1');
+}
 async function ttsSpeak(text) {
   stopAudio();
+  text = spokenCites(text);
   if (!text.trim()) return;
   var rate = parseFloat(cfg.ttsRate) || 1;
   var p = cfg.ttsProvider || 'browser';
