@@ -544,6 +544,13 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   opacity: 0.35;
 }
 #para-nav #para-sho-btn:hover:not(:disabled) { opacity: 1; }
+/* Font size +/- buttons: transparent, muted like the top/end jump buttons */
+#para-nav #font-inc-btn, #para-nav #font-dec-btn {
+  width: 36px; height: 30px; border-radius: 15px; font-size: 12px; font-weight: 600;
+  opacity: 0.3;
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+}
+#para-nav #font-inc-btn:hover, #para-nav #font-dec-btn:hover { opacity: 1; }
 
 /* ── Mobile ── */
 @media (max-width: 680px) {
@@ -632,6 +639,8 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   <button id="para-sho-btn" title="Short summary of the focused paragraph, read aloud" disabled>sho</button>
   <button id="para-end-btn" title="Jump to last paragraph" disabled>⤓</button>
   <button id="tts-stop-btn" title="Stop all speech">⏹</button>
+  <button id="font-inc-btn" title="Increase font size">A+</button>
+  <button id="font-dec-btn" title="Decrease font size">A-</button>
 </div>
 
 <!-- Floating highlight button -->
@@ -2355,6 +2364,19 @@ document.getElementById('hl-add-btn').onclick = function () {
 };
 
 // ── Settings ──────────────────────────────────────────────────────────────────
+// Denser around 24px since that's the size most readers land on and fine-tune from.
+var FONT_SIZES = [10, 14, 18, 20, 22, 23, 24, 25, 26, 28, 30, 34, 38, 44, 48, 54, 60];
+function changeFontSize(delta) {
+  var cur = parseFloat(cfg.fontSize);
+  if (!(cur > 0)) cur = 24;
+  var idx = 0;
+  FONT_SIZES.forEach(function (n, i) { if (Math.abs(n - cur) < Math.abs(FONT_SIZES[idx] - cur)) idx = i; });
+  idx = Math.max(0, Math.min(FONT_SIZES.length - 1, idx + delta));
+  var n = FONT_SIZES[idx];
+  cfg.fontSize = n; saveCfg();
+  document.getElementById('content-inner').style.fontSize = n + 'px';
+  if (window.refreshFontSizeRow) window.refreshFontSizeRow(n);
+}
 function buildSettings() {
   var panel = document.getElementById('settings-panel');
   function row(label, inp, id) {
@@ -2385,7 +2407,7 @@ function buildSettings() {
   }
   // Slider restricted to a fixed list of values; the slider position is the
   // index into `vals`, so only those values are ever stored.
-  function stepsRow(label, key, vals, def, unit) {
+  function stepsRow(label, key, vals, def, unit, onChange) {
     var d = document.createElement('div'); d.className = 'cfg-row';
     var l = document.createElement('label'); l.textContent = label;
     var cur = parseFloat(cfg[key]);
@@ -2399,10 +2421,17 @@ function buildSettings() {
     function apply() {
       var n = vals[parseInt(s.value, 10)];
       cfg[key] = n; saveCfg(); v.textContent = n.toFixed(1) + unit;
+      if (onChange) onChange(n);
     }
     apply();
     s.oninput = apply;
     d.appendChild(l); d.appendChild(s); d.appendChild(v); panel.appendChild(d);
+    if (key === 'fontSize') {
+      window.refreshFontSizeRow = function (n) {
+        var i = vals.indexOf(n); if (i < 0) return;
+        s.value = i; v.textContent = n.toFixed(1) + unit;
+      };
+    }
   }
   function h(t) { var el = document.createElement('h3'); el.textContent = t; panel.appendChild(el); }
 
@@ -2517,7 +2546,7 @@ function buildSettings() {
     d.appendChild(l); d.appendChild(selEl); d.appendChild(cloudInp); d.appendChild(dl); panel.appendChild(d);
   })();
   h('Display');
-  sliderRow('Font size', 'fontSize', 12, 56, 4, 16, 'px', function (v) { document.getElementById('content-inner').style.fontSize = v + 'px'; });
+  stepsRow('Font size', 'fontSize', FONT_SIZES, 24, 'px', function (v) { document.getElementById('content-inner').style.fontSize = v + 'px'; });
   stepsRow('TTS speed', 'ttsRate', [0.8, 0.9, 1.0, 1.1, 1.2, 1.4, 1.7, 2.0], 1, '×');
   sliderRow('Min words for note/summarize', 'minParaWords', 0, 100, 5, 20, ' words', function () {
     if (book) goChapter(chIdx, true);
@@ -2692,6 +2721,8 @@ document.addEventListener('DOMContentLoaded', function () {
       w.classList.remove('speaking', 'paused', 'tts-initiated');
     });
   };
+  document.getElementById('font-inc-btn').onclick = function () { changeFontSize(1); };
+  document.getElementById('font-dec-btn').onclick = function () { changeFontSize(-1); };
   var modeBtn = document.getElementById('para-mode-btn');
   if (modeBtn) modeBtn.onclick = function () {
     cfg.paraNavMode = (cfg.paraNavMode || 'focus') === 'tts' ? 'focus' : 'tts';
