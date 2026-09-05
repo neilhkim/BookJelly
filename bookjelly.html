@@ -137,6 +137,16 @@ select, input[type=text], input[type=password] {
 #chapter-content {
   flex: 1; overflow-y: auto; padding: 24px 28px 56px;
   -webkit-overflow-scrolling: touch;
+  /* Reserve the strip the floating para-nav occupies (64px button + 14px edge
+     gap + breathing room) so card action buttons never sit underneath it. */
+  scroll-padding-right: 92px;
+}
+.book-loaded #chapter-content { padding-right: 92px; }
+/* Left-handed: the nav sits just past the sidebar, i.e. at the left edge of
+   the content area either way, so the gutter moves to the left side. */
+.book-loaded.nav-left #chapter-content {
+  padding-right: 28px; padding-left: 92px;
+  scroll-padding-right: 0; scroll-padding-left: 92px;
 }
 #content-inner { max-width: 700px; margin: 0 auto; }
 
@@ -600,6 +610,10 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   #sidebar.open ~ #overlay { display: block; }
   /* Extra bottom padding keeps last paragraph scrollable above floating nav buttons */
   #chapter-content { padding: 16px 16px 140px; }
+  /* A full 92px gutter would squeeze the text column on a phone; the buttons
+     are also narrower here, so reserve just enough to clear them. */
+  .book-loaded #chapter-content { padding-right: 72px; }
+  .book-loaded.nav-left #chapter-content { padding-right: 16px; padding-left: 72px; }
   #ch-nav button { max-width: 130px; }
   /* Sidebar overlays the content here instead of reserving space, so the
      left-hand buttons always belong at the window edge. */
