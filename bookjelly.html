@@ -578,6 +578,15 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   background: color-mix(in srgb, var(--card) 45%, transparent);
 }
 #para-nav #para-top-btn:hover:not(:disabled), #para-nav #para-end-btn:hover:not(:disabled) { opacity: 1; }
+/* Back-to-previous-focus: muted like the jump buttons, hidden when there is
+   no history to go back to. */
+#para-nav #para-back-btn {
+  width: 36px; height: 36px; font-size: 16px;
+  opacity: 0.3;
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+}
+#para-nav #para-back-btn:hover:not(:disabled) { opacity: 1; }
+#para-nav #para-back-btn:disabled { visibility: hidden; }
 /* Short-summary-and-TTS button: small, accent-tinted like the AI cards */
 #para-nav #para-sho-btn {
   width: 36px; height: 30px; border-radius: 15px; font-size: 11px; font-weight: 600;
@@ -688,6 +697,7 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
   <button id="para-sho-btn" title="Summary + TTS: make a short summary of the focused paragraph, then read it aloud" disabled>s+t</button>
   <button id="para-end-btn" title="Jump to last paragraph" disabled>⤓</button>
+  <button id="para-back-btn" title="Back to previously focused paragraph" disabled>↩</button>
   <button id="tts-stop-btn" title="Stop all speech">⏹</button>
   <button id="font-inc-btn" title="Increase font size">A+</button>
   <button id="font-dec-btn" title="Decrease font size">A-</button>
@@ -763,6 +773,73 @@ var paraFocusDetached = false;
 function clearParaFocus() {
   if (focusedWrap) { focusedWrap.classList.remove('para-focused'); focusedWrap = null; }
   document.querySelectorAll('.para-wrap.para-focused').forEach(function (w) { w.classList.remove('para-focused'); });
+}
+
+// Where the focus has been, most recent last. Only jumps that skip around
+// (a citation chip, a bookmark, a TOC jump) are worth going "back" from, so
+// step-by-step ▲/▼ moves are collapsed rather than each pushing an entry.
+var focusHistory = [];
+var FOCUS_HISTORY_MAX = 50;
+// Set while goBackFocus is navigating, so the hop it makes is not itself
+// recorded as a new place to come back from.
+var goingBack = false;
+
+function pushFocusHistory(wrap, ci, bidx) {
+  if (!wrap || goingBack) return;
+  var top = focusHistory[focusHistory.length - 1];
+  if (top && top.ci === ci && top.bidx === bidx) return;
+  focusHistory.push({ ci: ci, bidx: bidx });
+  if (focusHistory.length > FOCUS_HISTORY_MAX) focusHistory.shift();
+  updateFocusBackBtn();
+}
+
+// Record the spot being left, but only for real jumps. A one-paragraph ▲/▼
+// step is already undone by pressing the opposite arrow, so recording those
+// would fill the history with noise and make "back" walk instead of jump.
+function recordFocusJump(target) {
+  if (!target || !lastActiveWrap || target === lastActiveWrap) return;
+  if (lastActiveCi < 0) return;
+  if (lastActiveCi === chIdx) {
+    var arr = proseWraps();
+    var from = arr.indexOf(lastActiveWrap), to = arr.indexOf(target);
+    if (from !== -1 && to !== -1 && Math.abs(to - from) <= 1) return;
+  }
+  pushFocusHistory(lastActiveWrap, lastActiveCi, lastActiveBidx);
+}
+
+function updateFocusBackBtn() {
+  var b = document.getElementById('para-back-btn');
+  if (b) b.disabled = !focusHistory.length;
+}
+
+// Return to the previous focused paragraph, crossing chapters if needed.
+function goBackFocus() {
+  var prev = focusHistory.pop();
+  updateFocusBackBtn();
+  if (!prev) return;
+  function land() {
+    var w = document.querySelector('#content-inner .para-wrap[data-bidx="' + prev.bidx + '"]');
+    if (!w) return;
+    // Land without re-recording this hop, or "back" would bounce between two
+    // paragraphs forever instead of walking the history.
+    clearParaFocus();
+    focusedWrap = w;
+    w.classList.add('para-focused');
+    lastActiveWrap = w;
+    lastActiveCi = prev.ci;
+    lastActiveBidx = prev.bidx;
+    updateParaNav();
+    scrollElToTop(w, true);
+    saveLastPos(prev.ci, prev.bidx);
+  }
+  if (prev.ci !== chIdx) {
+    // goChapter records the spot being left; suppress that here or stepping
+    // back across chapters would immediately re-push where we came from.
+    goingBack = true;
+    goChapter(prev.ci, true);
+    goingBack = false;
+    setTimeout(land, 120);
+  } else land();
 }
 
 function setParaFocus(wrap, ci, bidx) {
@@ -1143,6 +1220,7 @@ var CITE_RULE = '\n\nThe source text is split into numbered paragraphs marked [#
 function jumpToParaNum(n) {
   var target = wrapByParaNum(n);
   if (!target) return;
+  recordFocusJump(target);
   var cc = document.getElementById('chapter-content');
   var fromTop = cc ? cc.scrollTop : 0;
   document.querySelectorAll('.para-wrap.para-target').forEach(function (w) { w.classList.remove('para-target'); });
@@ -1969,6 +2047,11 @@ function renderBook(b) {
 
 // ── Render chapter ────────────────────────────────────────────────────────────
 function goChapter(i, skipScrollReset) {
+  // Leaving a chapter is always a jump worth returning from, and the reference
+  // to the old wrap is about to be dropped, so record it first.
+  if (i !== chIdx && lastActiveWrap && lastActiveCi >= 0) {
+    pushFocusHistory(lastActiveWrap, lastActiveCi, lastActiveBidx);
+  }
   paraFocusDetached = false;
   stopAllTts();
   clearParaFocus();
@@ -2471,6 +2554,7 @@ function paraNavGo(dir) {
 // Pass silent=true to always just jump/highlight, regardless of paraNavMode
 // (used by the top/bottom jump buttons, which should never start TTS).
 function goToWrap(target, silent) {
+  recordFocusJump(target);
   if (!silent && (cfg.paraNavMode || 'focus') === 'tts') {
     paraFocusDetached = false;
     clearParaFocus();
@@ -3002,6 +3086,7 @@ document.addEventListener('DOMContentLoaded', function () {
       w.classList.remove('speaking', 'paused', 'tts-initiated');
     });
   };
+  document.getElementById('para-back-btn').onclick = function () { goBackFocus(); };
   document.getElementById('font-inc-btn').onclick = function () { changeFontSize(1); };
   document.getElementById('font-dec-btn').onclick = function () { changeFontSize(-1); };
   var modeBtn = document.getElementById('para-mode-btn');
