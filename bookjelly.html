@@ -665,7 +665,7 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   <button id="para-top-btn" title="Jump to first paragraph" disabled>⤒</button>
   <button id="para-up-btn" title="Previous paragraph" disabled>▲</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
-  <button id="para-sho-btn" title="Short summary of the focused paragraph, read aloud" disabled>sho</button>
+  <button id="para-sho-btn" title="Summary + TTS: make a short summary of the focused paragraph, then read it aloud" disabled>s+t</button>
   <button id="para-end-btn" title="Jump to last paragraph" disabled>⤓</button>
   <button id="tts-stop-btn" title="Stop all speech">⏹</button>
   <button id="font-inc-btn" title="Increase font size">A+</button>
@@ -2476,6 +2476,23 @@ function shoFocusedAndSpeak() {
   if (!wraps.length) return;
   var arr = Array.prototype.slice.call(wraps);
   var wrap = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
+  // In TTS mode the active paragraph is the one already spoken, so summarize
+  // the next one — matching how ▼ and the multi-paragraph menu advance. In
+  // focus mode the active paragraph hasn't been read yet, so use it as-is.
+  if (wrap && (cfg.paraNavMode || 'focus') === 'tts') {
+    var at = arr.indexOf(wrap);
+    if (at !== -1 && at + 1 < arr.length) {
+      wrap = arr[at + 1];
+      paraFocusDetached = false;
+      clearParaFocus();
+      lastActiveWrap = wrap;
+      lastActiveCi = chIdx;
+      lastActiveBidx = parseInt(wrap.dataset.bidx, 10);
+      updateParaNav();
+      saveLastPos(lastActiveCi, lastActiveBidx);
+      scrollElToTop(wrap, true);
+    }
+  }
   if (!wrap || !wrap.querySelector('.ai-sum-btn')) return;
   var bidx = parseInt(wrap.dataset.bidx, 10);
   var block = blockOf(wrap);
