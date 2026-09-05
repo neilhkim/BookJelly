@@ -94,6 +94,14 @@ select, input[type=text], input[type=password] {
   font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase;
   color: var(--faint); padding: 11px 13px 5px; flex: 0 0 auto;
 }
+#title-method-btn {
+  margin: 6px 8px 2px; padding: 5px 8px; font-size: 11.5px;
+  background: none; border: 1px solid var(--border); border-radius: 5px;
+  color: var(--faint); cursor: pointer; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#title-method-btn:hover { color: var(--text); border-color: var(--accent-dim); }
+#sidebar.collapsed #title-method-btn { display: none !important; }
 #toc-list { flex: 1; overflow-y: auto; list-style: none; padding: 0 5px 12px; }
 #toc-list li a {
   display: block; padding: 5px 10px; border-radius: 6px;
@@ -599,6 +607,7 @@ body.ai-text-normal .ai-result { font-size: inherit; }
         <button class="sidebar-tab" id="tab-favs">★ Favs</button>
         <button class="sidebar-tab" id="tab-bms">🔖 Cards</button>
       </div>
+      <button id="title-method-btn" style="display:none">⟳ Auto</button>
       <ul id="toc-list"></ul>
       <div id="favs-panel" hidden>
         <div id="favs-list"></div>
@@ -661,6 +670,7 @@ var cfg = {};
 try { cfg = JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) {}
 function saveCfg() { localStorage.setItem(LS, JSON.stringify(cfg)); }
 if (cfg.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+var titleMethod = cfg.titleMethod || 'auto';
 
 // ── IndexedDB helpers ─────────────────────────────────────────────────────────
 var _idb = null;
@@ -1392,6 +1402,92 @@ function resolvePath(base, rel) {
   return parts.join('/');
 }
 
+// Chapter names are unreliable across EPUB producers: some have proper
+// headings, some only an NCX, Calibre conversions have neither. Each method
+// below is tried per chapter and all results kept, so the reader can cycle
+// through them when the default guess is wrong.
+var TITLE_METHODS = [
+  { k: 'auto', label: 'Auto' },
+  { k: 'toc',  label: 'Book TOC' },
+  { k: 'head', label: 'Headings' },
+  { k: 'bold', label: 'First bold line' },
+  { k: 'line', label: 'First line' },
+  { k: 'doc',  label: 'Page title' },
+  { k: 'file', label: 'File name' }
+];
+
+function extractTitleCandidates(doc, body, href, bookTitle, tocMap, fullPath) {
+  var t = {};
+  var base = href.split('#')[0];
+  t.toc = tocMap[fullPath] || tocMap[base] || tocMap[base.split('/').pop()] || '';
+
+  var headings = body.querySelectorAll('h1, h2, h3, h4, h5, h6');
+  for (var hi = 0; hi < headings.length; hi++) {
+    var ht = headings[hi].textContent.replace(/\s+/g, ' ').trim();
+    if (ht) { t.head = ht; break; }
+  }
+
+  // Calibre-style books: the chapter name is just the first short, bolded
+  // paragraph (GLOSSARY OF KEY TERMS, PROLOGUE, ...), with no heading tag.
+  var blocks = body.querySelectorAll('p, div');
+  for (var pi = 0; pi < blocks.length; pi++) {
+    var pt = blocks[pi].textContent.replace(/\s+/g, ' ').trim();
+    if (!pt) continue;
+    if (pt.length <= 60 && blocks[pi].querySelector('b, strong, .bold')) t.bold = pt;
+    // Same first non-empty block, unconditionally — for books that mark the
+    // chapter name with nothing at all, or with styling this parser can't see.
+    t.line = pt.length <= 80 ? pt : pt.slice(0, 77) + '…';
+    break;
+  }
+
+  var docTitleEl = doc.querySelector('title');
+  var docTitle = docTitleEl && docTitleEl.textContent.replace(/\s+/g, ' ').trim();
+  if (docTitle && docTitle.toLowerCase() !== bookTitle.toLowerCase()) t.doc = docTitle;
+
+  t.file = base.split('/').pop().replace(/\.x?html?$/i, '');
+  t.auto = t.head || t.toc || t.bold || t.doc || t.file;
+  return t;
+}
+
+function chapterTitle(ch, method, idx) {
+  if (!ch) return '';
+  var t = (ch.titles && (ch.titles[method] || ch.titles.auto)) || '';
+  return t || ('Chapter ' + (idx + 1));
+}
+
+// Re-stamp every chapter's title from the chosen method, then refresh the UI
+// that displays it (sidebar list, heading, prev/next nav).
+function applyTitleMethod(method) {
+  if (!book) return;
+  titleMethod = method;
+  cfg.titleMethod = method; saveCfg();
+  book.chapters.forEach(function (ch, i) { ch.title = chapterTitle(ch, method, i); });
+  document.querySelectorAll('#toc-list a').forEach(function (a, i) {
+    a.textContent = book.chapters[i] ? book.chapters[i].title : a.textContent;
+  });
+  var hEl = document.querySelector('#content-inner .ch-heading');
+  var chapterRendered = !!(hEl && book.chapters[chIdx]);
+  if (chapterRendered) hEl.textContent = book.chapters[chIdx].title;
+  var btn = document.getElementById('title-method-btn');
+  if (btn) {
+    var mm = TITLE_METHODS.filter(function (m) { return m.k === method; })[0];
+    btn.textContent = '⟳ ' + (mm ? mm.label : method);
+    btn.title = 'Chapter names from: ' + (mm ? mm.label : method) + ' — click to try another source';
+  }
+  if (chapterRendered) buildNav();
+}
+
+function cycleTitleMethod() {
+  if (!book) return;
+  // Skip methods that produced nothing for this book — cycling through
+  // identical fallback names would look like the button is broken.
+  var usable = TITLE_METHODS.filter(function (m) {
+    return m.k === 'auto' || book.chapters.some(function (ch) { return ch.titles && ch.titles[m.k]; });
+  });
+  var at = usable.map(function (m) { return m.k; }).indexOf(titleMethod);
+  applyTitleMethod(usable[(at + 1) % usable.length].k);
+}
+
 async function parseEpub(buf) {
   var zip = await unzip(buf);
   var td = new TextDecoder();
@@ -1424,6 +1520,52 @@ async function parseEpub(buf) {
     var type = it.getAttribute('media-type') || '', props = it.getAttribute('properties') || '';
     if (id && href) manifest[id] = { href: href, type: type, props: props };
   }
+  // EPUB TOC (NCX for EPUB2, nav.xhtml for EPUB3) maps a spine href to the
+  // name the publisher chose. Often the best source, but some books omit it or
+  // point only at a subset of the spine — hence the fallback methods below.
+  var tocMap = {};
+  async function loadToc() {
+    var navItem = null, ncxItem = null;
+    for (var k in manifest) {
+      if (manifest[k].props.indexOf('nav') !== -1) navItem = manifest[k];
+      if (manifest[k].type.indexOf('dtbncx') !== -1) ncxItem = manifest[k];
+    }
+    var spineEl = opfDoc.querySelector('spine');
+    var ncxId = spineEl && spineEl.getAttribute('toc');
+    if (!ncxItem && ncxId && manifest[ncxId]) ncxItem = manifest[ncxId];
+    function record(href, label) {
+      if (!href || !label) return;
+      var base = href.split('#')[0];
+      if (!base) return;
+      var full = resolvePath(opfPath, base);
+      if (!tocMap[full]) tocMap[full] = label;
+      if (!tocMap[base]) tocMap[base] = label;
+    }
+    if (navItem) {
+      var navStr = await getText(resolvePath(opfPath, navItem.href));
+      if (navStr) {
+        var navDoc = new DOMParser().parseFromString(navStr, 'text/html');
+        var navEl = navDoc.querySelector('nav[*|type="toc"], nav#toc, nav');
+        if (navEl) navEl.querySelectorAll('a').forEach(function (a) {
+          record(resolvePath(navItem.href, a.getAttribute('href') || ''),
+                 a.textContent.replace(/\s+/g, ' ').trim());
+        });
+      }
+    }
+    if (ncxItem) {
+      var ncxStr = await getText(resolvePath(opfPath, ncxItem.href));
+      if (ncxStr) {
+        var ncxDoc = new DOMParser().parseFromString(ncxStr, 'application/xml');
+        ncxDoc.querySelectorAll('navPoint').forEach(function (np) {
+          var c = np.querySelector('content'), t = np.querySelector('navLabel > text');
+          if (c && t) record(resolvePath(ncxItem.href, c.getAttribute('src') || ''),
+                             t.textContent.replace(/\s+/g, ' ').trim());
+        });
+      }
+    }
+  }
+  try { await loadToc(); } catch (e) { /* TOC is optional */ }
+
   var spineEls = opfDoc.querySelectorAll('spine > itemref');
   var chapters = [];
   for (var si = 0; si < spineEls.length; si++) {
@@ -1440,37 +1582,13 @@ async function parseEpub(buf) {
     if (!body) continue;
     body.querySelectorAll('script, style, link, nav').forEach(function (el) { el.remove(); });
     body.querySelectorAll('img').forEach(function (img) { img.setAttribute('onerror', "this.style.display='none'"); });
-    var headings = body.querySelectorAll('h1, h2, h3, h4, h5, h6');
-    var chTitle = '';
-    for (var hi = 0; hi < headings.length; hi++) {
-      var ht = headings[hi].textContent.replace(/\s+/g, ' ').trim();
-      if (ht) { chTitle = ht; break; }
-    }
-    // Some EPUBs (e.g. Calibre-converted) have no real heading tags — the
-    // chapter name is just the first short, bolded, all-caps-ish paragraph
-    // (GLOSSARY OF KEY TERMS, PROLOGUE, AI, ...). Catch that before falling
-    // back to <title>, which is often just the book title on every page.
-    if (!chTitle) {
-      var pEls = body.querySelectorAll('p, div');
-      for (var pi = 0; pi < pEls.length; pi++) {
-        var pt = pEls[pi].textContent.replace(/\s+/g, ' ').trim();
-        if (!pt) continue;
-        if (pt.length <= 60 && pEls[pi].querySelector('b, strong, .bold')) { chTitle = pt; }
-        break;
-      }
-    }
-    if (!chTitle) {
-      var docTitleEl = doc.querySelector('title');
-      var docTitle = docTitleEl && docTitleEl.textContent.replace(/\s+/g, ' ').trim();
-      if (docTitle && docTitle.toLowerCase() !== bookTitle.toLowerCase()) chTitle = docTitle;
-    }
-    if (!chTitle) chTitle = m.href.split('/').pop().replace(/\.x?html?$/i, '');
+    var titles = extractTitleCandidates(doc, body, m.href, bookTitle, tocMap, fullPath);
     // Part/section dividers (e.g. a lone "I" / "PART ONE" page between real
     // chapters) have almost no body text — flag them so the reader can offer
     // a "summarize this part" action spanning the chapters that follow.
     var bodyWordCount = body.textContent.trim() ? body.textContent.trim().split(/\s+/).length : 0;
     var isPart = bodyWordCount <= 4;
-    chapters.push({ title: chTitle, body: body, href: m.href, isPart: isPart });
+    chapters.push({ title: '', titles: titles, body: body, href: m.href, isPart: isPart });
   }
   if (!chapters.length) throw new Error('No readable chapters found in this EPUB.');
   return { title: bookTitle, creator: bookCreator, chapters: chapters };
@@ -1752,6 +1870,10 @@ function renderBook(b) {
   if (!cfg.sidebarClosed && window.innerWidth > 680) {
     document.getElementById('sidebar').classList.remove('collapsed');
   }
+  b.chapters.forEach(function (ch, i) { ch.title = chapterTitle(ch, titleMethod, i); });
+  var mBtn = document.getElementById('title-method-btn');
+  mBtn.style.display = '';
+  mBtn.onclick = cycleTitleMethod;
   var toc = document.getElementById('toc-list');
   toc.innerHTML = '';
   b.chapters.forEach(function (ch, i) {
@@ -1765,6 +1887,7 @@ function renderBook(b) {
     });
     li.appendChild(a); toc.appendChild(li);
   });
+  applyTitleMethod(titleMethod);
   document.getElementById('drop-screen').style.display = 'none';
   document.getElementById('reader').style.display = 'flex';
   document.body.classList.add('book-loaded');
