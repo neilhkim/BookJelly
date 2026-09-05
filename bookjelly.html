@@ -431,6 +431,13 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   border-color: transparent; opacity: .45;
 }
 .card-fold:hover { opacity: 1; background: none; }
+/* Range label on a multi-paragraph s+t card — says which paragraphs it covers,
+   so it is never read as a summary of the one paragraph it sits under. */
+.span-badge {
+  font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  color: var(--accent); margin-bottom: 6px;
+}
+.llm-card.card-span { border-left: 3px solid var(--accent-dim); }
 .card-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 11px; }
 .card-actions button {
   font-size: 14px; padding: 6px 14px; font-weight: 600;
@@ -2514,6 +2521,76 @@ function shoFocusedAndSpeak() {
   else card.__runTask('sho', card.__speak);
 }
 
+// Summarize+speak a run of N paragraphs as one card. The card is placed at the
+// *last* paragraph of the run so the reading position ends where the summary
+// leaves off, and it is its own card (never the per-paragraph .card-para) so a
+// range summary can't be mistaken for a summary of the single paragraph it
+// happens to sit under.
+function shoSpanAndSpeak(n) {
+  var arr = proseWraps();
+  if (!arr.length) return;
+  var start = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
+  var si = start ? arr.indexOf(start) : 0;
+  if (si === -1) si = 0;
+  // Same convention as ▼ and the TTS menu: in TTS mode the active paragraph
+  // was already spoken, so the run begins with the next one.
+  if ((cfg.paraNavMode || 'focus') === 'tts' && si + 1 < arr.length) si++;
+  var ei = Math.min(si + n - 1, arr.length - 1);
+  var picked = arr.slice(si, ei + 1);
+  if (!picked.length) return;
+  var lastWrap = picked[picked.length - 1];
+  var fromNum = picked[0].dataset.pnum, toNum = lastWrap.dataset.pnum;
+
+  paraFocusDetached = false;
+  clearParaFocus();
+  lastActiveWrap = lastWrap;
+  lastActiveCi = chIdx;
+  lastActiveBidx = parseInt(lastWrap.dataset.bidx, 10);
+  updateParaNav();
+  saveLastPos(lastActiveCi, lastActiveBidx);
+  scrollElToTop(lastWrap, true);
+
+  var key = 's' + fromNum + '-' + toNum;
+  var existingCard = lastWrap.querySelector('.card-span[data-span="' + key + '"]');
+  var card = existingCard;
+  if (!card) {
+    card = buildCard({
+      getText: function () { return numberedText(picked); },
+      ci: chIdx, bidx: key, srcLabel: 'paragraphs #' + fromNum + '–#' + toNum,
+      buttons: CARD_BUTTONS,
+      inline: true, cites: true,
+    });
+    card.classList.add('card-span');
+    card.dataset.span = key;
+    var badge = document.createElement('div');
+    badge.className = 'span-badge';
+    badge.textContent = '#' + fromNum + ' – #' + toNum + ' (' + picked.length + ' paragraphs)';
+    card.insertBefore(badge, card.firstChild);
+    var aiBarEl = lastWrap.querySelector('.para-ai-bar');
+    if (aiBarEl && aiBarEl.nextSibling) lastWrap.insertBefore(card, aiBarEl.nextSibling);
+    else lastWrap.insertBefore(card, lastWrap.firstChild);
+  }
+  var existing = card.__tabText('sho');
+  if (existing) { card.__showTask('sho'); card.__speak(existing); }
+  else card.__runTask('sho', card.__speak);
+}
+
+function showShoCountMenu(x, y) {
+  if (!proseWraps().length) return;
+  var m = document.getElementById('para-ctx-menu');
+  m.innerHTML = '';
+  [2, 3, 4, 5].forEach(function (n) {
+    var b = document.createElement('button');
+    b.textContent = 's+t for ' + n + ' paragraphs';
+    b.onclick = function (e) { e.stopPropagation(); hideParaCtxMenu(); shoSpanAndSpeak(n); };
+    m.appendChild(b);
+  });
+  m.style.display = 'flex';
+  var w = 190, h = 170;
+  m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
+}
+
 // ── Floating highlight button ─────────────────────────────────────────────────
 var hlFloat = document.getElementById('hl-float');
 var pendingHlText = '';
@@ -2921,7 +2998,42 @@ document.addEventListener('DOMContentLoaded', function () {
   };
   syncParaModeBtn();
   document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
-  document.getElementById('para-sho-btn').onclick = function () { shoFocusedAndSpeak(); };
+  // s+t: tap = this paragraph, long-press / right-click = span several.
+  var shoBtn2 = document.getElementById('para-sho-btn');
+  var shoStart = { x: 0, y: 0 };
+  var shoTimer = null;
+  var shoLong = false;
+  function openShoMenu() {
+    var r = shoBtn2.getBoundingClientRect();
+    showShoCountMenu(r.left - 200, r.top);
+  }
+  shoBtn2.addEventListener('pointerdown', function (e) {
+    shoStart = { x: e.clientX, y: e.clientY };
+    shoLong = false;
+    clearTimeout(shoTimer);
+    shoTimer = setTimeout(function () {
+      shoLong = true;
+      openShoMenu();
+      if (navigator.vibrate) navigator.vibrate(40);
+    }, 600);
+  });
+  shoBtn2.addEventListener('pointermove', function (e) {
+    if (Math.abs(e.clientX - shoStart.x) > 8 || Math.abs(e.clientY - shoStart.y) > 8) clearTimeout(shoTimer);
+  });
+  shoBtn2.addEventListener('pointercancel', function () { clearTimeout(shoTimer); });
+  shoBtn2.addEventListener('pointerleave', function () { clearTimeout(shoTimer); });
+  shoBtn2.addEventListener('pointerup', function () { clearTimeout(shoTimer); });
+  shoBtn2.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+    clearTimeout(shoTimer);
+    shoLong = true;
+    openShoMenu();
+  });
+  shoBtn2.onclick = function () {
+    if (shoLong) { shoLong = false; return; }
+    shoFocusedAndSpeak();
+  };
+  shoBtn2.title = 'Summary + TTS of the focused paragraph — hold to span several';
   document.getElementById('para-end-btn').onclick = function () {
     var arr = proseWraps();
     if (!arr.length) return;
