@@ -79,6 +79,18 @@ select, input[type=text], input[type=password] {
 .cfg-row select, .cfg-row input { font-size: 13px; padding: 4px 8px; width: 170px; }
 .cfg-row input[type=range] { width: 100px; padding: 0; }
 .cfg-row .val { font-size: 12px; color: var(--dim); min-width: 30px; }
+/* Stepper replaces a slider where only a fixed list of values is allowed —
+   the readout is the value, so it never drifts from what the buttons set. */
+.cfg-stepper { display: flex; align-items: center; gap: 4px; }
+.cfg-stepper button {
+  width: 28px; height: 28px; padding: 0; font-size: 11px; line-height: 1;
+  border-radius: 5px; display: flex; align-items: center; justify-content: center;
+}
+.cfg-stepper button:disabled { opacity: .3; }
+.cfg-stepper .val {
+  min-width: 56px; text-align: center; font-size: 13px; color: var(--text);
+  font-variant-numeric: tabular-nums; font-weight: 600;
+}
 
 /* ── Body ── */
 #body { display: flex; flex: 1; min-height: 0; position: relative; }
@@ -2777,21 +2789,35 @@ function buildSettings() {
     // Snap any previously-stored value to the nearest allowed step.
     var idx = 0;
     vals.forEach(function (n, i) { if (Math.abs(n - cur) < Math.abs(vals[idx] - cur)) idx = i; });
-    var s = document.createElement('input');
-    s.type = 'range'; s.min = 0; s.max = vals.length - 1; s.step = 1; s.value = idx;
+    var stepper = document.createElement('div'); stepper.className = 'cfg-stepper';
+    var dec = document.createElement('button'); dec.textContent = '▼'; dec.title = 'Decrease';
+    var inc = document.createElement('button'); inc.textContent = '▲'; inc.title = 'Increase';
     var v = document.createElement('span'); v.className = 'val';
     function apply() {
-      var n = vals[parseInt(s.value, 10)];
+      var n = vals[idx];
       cfg[key] = n; saveCfg(); v.textContent = n.toFixed(1) + unit;
+      dec.disabled = idx === 0;
+      inc.disabled = idx === vals.length - 1;
       if (onChange) onChange(n);
     }
+    function step(delta) {
+      idx = Math.max(0, Math.min(vals.length - 1, idx + delta));
+      apply();
+    }
+    dec.onclick = function () { step(-1); };
+    inc.onclick = function () { step(1); };
     apply();
-    s.oninput = apply;
-    d.appendChild(l); d.appendChild(s); d.appendChild(v); panel.appendChild(d);
+    stepper.appendChild(dec); stepper.appendChild(v); stepper.appendChild(inc);
+    d.appendChild(l); d.appendChild(stepper); panel.appendChild(d);
     if (key === 'fontSize') {
+      // The floating A+/A- buttons change the same value, so keep this row in
+      // sync when they do.
       window.refreshFontSizeRow = function (n) {
         var i = vals.indexOf(n); if (i < 0) return;
-        s.value = i; v.textContent = n.toFixed(1) + unit;
+        idx = i;
+        v.textContent = n.toFixed(1) + unit;
+        dec.disabled = idx === 0;
+        inc.disabled = idx === vals.length - 1;
       };
     }
   }
