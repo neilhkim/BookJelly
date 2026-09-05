@@ -476,6 +476,10 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   z-index: 200; display: none; flex-direction: column; gap: 8px; align-items: center;
 }
 .book-loaded #para-nav { display: flex; }
+/* Left-handed placement. The sidebar occupies the left 280px when open, so the
+   buttons sit just past it; when collapsed they move to the window edge. */
+body.nav-left #para-nav { right: auto; left: 294px; }
+body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 #para-nav button {
   width: 46px; height: 46px; padding: 0; border-radius: 50%;
   font-size: 20px; line-height: 1; background: var(--card);
@@ -577,6 +581,9 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   /* Extra bottom padding keeps last paragraph scrollable above floating nav buttons */
   #chapter-content { padding: 16px 16px 140px; }
   #ch-nav button { max-width: 130px; }
+  /* Sidebar overlays the content here instead of reserving space, so the
+     left-hand buttons always belong at the window edge. */
+  body.nav-left #para-nav { left: 14px; }
   #open-big { width: 100%; }
 }
 </style>
@@ -2500,6 +2507,10 @@ function changeFontSize(delta) {
   document.getElementById('content-inner').style.fontSize = n + 'px';
   if (window.refreshFontSizeRow) window.refreshFontSizeRow(n);
 }
+function applyNavSide(side) {
+  document.body.classList.toggle('nav-left', side === 'left');
+}
+
 function buildSettings() {
   var panel = document.getElementById('settings-panel');
   function row(label, inp, id) {
@@ -2687,6 +2698,9 @@ function buildSettings() {
   navSel.id = 'cfg-paranav-sel';
   row('↑/↓ button action', navSel);
   syncParaModeBtn();
+  row('Button side', sel('navSide', [['right', 'Right (default)'], ['left', 'Left']], 'right',
+    applyNavSide));
+  applyNavSide(cfg.navSide || 'right');
 
   if (cfg.fontSize) document.getElementById('content-inner').style.fontSize = cfg.fontSize + 'px';
 
