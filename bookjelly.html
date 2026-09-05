@@ -418,6 +418,19 @@ body.hide-notes .note-area { display: none !important; }
 body.ai-text-normal .card-body,
 body.ai-text-normal .ai-result { font-size: inherit; }
 .llm-card.tts-initiated .card-body { color: var(--accent); font-style: italic; }
+/* Folded: header stays so the card can be reopened, everything else hides.
+   Set when TTS starts on the original paragraph, so generated text does not
+   sit between the reader and the words being read aloud. */
+.llm-card.folded .card-body,
+.llm-card.folded .card-refs,
+.llm-card.folded .card-actions { display: none !important; }
+.llm-card.folded { padding-bottom: 4px; opacity: .75; }
+.llm-card.folded .card-head { margin-bottom: 0; }
+.card-fold {
+  flex: 0 0 auto; font-size: 12px; padding: 2px 7px; border-radius: 5px;
+  border-color: transparent; opacity: .45;
+}
+.card-fold:hover { opacity: 1; background: none; }
 .card-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 11px; }
 .card-actions button {
   font-size: 14px; padding: 6px 14px; font-weight: 600;
@@ -845,8 +858,22 @@ function speakWrap(wrap, textEl) {
     });
 }
 
+// Reading the original paragraph aloud means the reader wants the source text,
+// not the AI output generated above it — collapse any cards inside the wrap so
+// the words being spoken are what is actually on screen. Folding is reversible
+// via each card's ▸ toggle; nothing is discarded.
+function foldCardsIn(wrap) {
+  if (!wrap) return;
+  wrap.querySelectorAll('.llm-card:not(.folded)').forEach(function (c) {
+    c.classList.add('folded');
+    var fb = c.querySelector('.card-fold');
+    if (fb) { fb.textContent = '▸'; fb.title = 'Unfold this card'; }
+  });
+}
+
 function startParaChainTts(wrap, remaining) {
   stopAllTts();
+  foldCardsIn(wrap);
   var gen = ttsGen;
   var ci = wrap.dataset.ci;
   wrap.classList.add('speaking', 'tts-initiated');
@@ -1126,7 +1153,16 @@ function buildCard(opts) {
   var tabsEl = document.createElement('div'); tabsEl.className = 'card-tabs';
   var bmBtn = document.createElement('button');
   bmBtn.className = 'card-bm'; bmBtn.textContent = '🔖'; bmBtn.title = 'Bookmark this card';
-  head.appendChild(tabsEl); head.appendChild(bmBtn);
+  var foldBtn = document.createElement('button');
+  foldBtn.className = 'card-fold'; foldBtn.textContent = '▾';
+  foldBtn.title = 'Fold this card';
+  foldBtn.onclick = function (e) {
+    e.stopPropagation();
+    var folded = card.classList.toggle('folded');
+    foldBtn.textContent = folded ? '▸' : '▾';
+    foldBtn.title = folded ? 'Unfold this card' : 'Fold this card';
+  };
+  head.appendChild(tabsEl); head.appendChild(foldBtn); head.appendChild(bmBtn);
 
   var bodyEl = document.createElement('div'); bodyEl.className = 'card-body';
   var actionsEl = document.createElement('div'); actionsEl.className = 'card-actions';
