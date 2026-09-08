@@ -1272,7 +1272,7 @@ function cardTask(k) {
 // Same button set everywhere a card appears — chapter summary, paragraph
 // card, "until/from here" cards — so the only difference is which task
 // (sum vs. fun) a card is opened with.
-var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'esl', 'exa', 'int', 'par', 'nov'];
+var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa', 'int', 'par', 'nov'];
 
 // Paragraph numbers shown to the user are 1-based positions among the prose
 // paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
@@ -2400,7 +2400,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textUntilHere,
               ci: i, bidx: 'u' + capturedPnum, srcLabel: 'read so far',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'esl', 'exa', 'nov'],
+              buttons: CARD_BUTTONS,
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-until');
@@ -2437,7 +2437,7 @@ function goChapter(i, skipScrollReset) {
             var c = buildCard({
               getText: textFromHere,
               ci: i, bidx: 'f' + capturedPnum2, srcLabel: 'from here to end',
-              buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'esl', 'exa', 'nov'],
+              buttons: CARD_BUTTONS,
               initial: 'sum', inline: true, cites: true,
             });
             c.classList.add('card-from');
