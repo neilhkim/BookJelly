@@ -273,6 +273,21 @@ select, input[type=text], input[type=password] {
   font-size: 11px; padding: 1px 8px; border-radius: 5px;
   color: var(--fav); border-color: var(--fav);
 }
+/* ── Card truncation notice + continue button ── */
+.card-clip {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline;
+  margin-bottom: 8px; padding: 5px 8px; border-radius: 6px;
+  background: color-mix(in srgb, var(--fav) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fav) 40%, transparent);
+  font-size: 11.5px; line-height: 1.5; color: var(--dim);
+}
+.card-clip .clip-msg { flex: 1; min-width: 0; }
+.card-clip .clip-more {
+  flex: 0 0 auto; font-size: 11px; padding: 2px 9px; border-radius: 5px;
+  color: var(--fav); border-color: var(--fav);
+}
+.card-clip .clip-more:hover:not(:disabled) { background: var(--fav); color: var(--bg2); }
+
 /* Floating "back" button — appears near the jumped-to paragraph, not the citation */
 #para-back-float {
   position: fixed; z-index: 200; left: 50%; bottom: 90px; transform: translateX(-50%);
@@ -1143,6 +1158,37 @@ function setLlmModel(p, v) {
   if (changed) saveCfg();
 })();
 
+// How much source text one request may carry. Previously each call silently
+// did user.slice(0, 12000), so a long chapter lost its tail with no sign. The
+// budget is now explicit and cards clip on a paragraph boundary against it so
+// they can report where they stopped and offer to continue from there.
+var SRC_BUDGET = 12000;
+
+// Cut numbered source text at the last [#N] marker that fits the budget, so a
+// request never ends mid-paragraph. Returns the kept text plus the paragraph
+// number it stopped after and the first one it dropped, or null when it fits.
+function clipNumbered(src, budget) {
+  budget = budget || SRC_BUDGET;
+  if (src.length <= budget) return { text: src, clipped: false };
+  var paras = src.split('\n\n');
+  var kept = [], used = 0, i = 0;
+  for (; i < paras.length; i++) {
+    var add = (kept.length ? 2 : 0) + paras[i].length;
+    if (used + add > budget) break;
+    kept.push(paras[i]); used += add;
+  }
+  // A single paragraph larger than the whole budget still has to go somewhere;
+  // send it alone and hard-cut, otherwise the card could never make progress.
+  if (!kept.length) { kept.push(paras[0].slice(0, budget)); i = 1; }
+  function pnumOf(p) { var m = p && p.match(/^\[#(\d+)\]/); return m ? parseInt(m[1], 10) : null; }
+  return {
+    text: kept.join('\n\n'),
+    clipped: i < paras.length,
+    lastPnum: pnumOf(kept[kept.length - 1]),
+    nextPnum: pnumOf(paras[i]),
+  };
+}
+
 async function llmComplete(system, user) {
   var p = llmProvider();
   var key = llmKeyFor(p);
@@ -1154,13 +1200,13 @@ async function llmComplete(system, user) {
     headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json',
                 'anthropic-dangerous-direct-browser-access': 'true' };
     body = JSON.stringify({ model: model, max_tokens: 900, system: system,
-      messages: [{ role: 'user', content: user.slice(0, 12000) }] });
+      messages: [{ role: 'user', content: user }] });
   } else {
     url = cfg.llmBase || LLM_DEFAULTS[p].base;
     headers = { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
     body = JSON.stringify({ model: model, max_tokens: 900,
       messages: [{ role: 'system', content: system },
-                 { role: 'user', content: user.slice(0, 12000) }] });
+                 { role: 'user', content: user }] });
   }
   var res = await fetch(url, { method: 'POST', headers: headers, body: body });
   if (!res.ok) throw new Error(res.status + ': ' + (await res.text()).slice(0, 200));
@@ -1275,7 +1321,10 @@ function buildCard(opts) {
   var bodyEl = document.createElement('div'); bodyEl.className = 'card-body';
   var actionsEl = document.createElement('div'); actionsEl.className = 'card-actions';
   var refsEl = document.createElement('div'); refsEl.className = 'card-refs'; refsEl.hidden = true;
-  card.appendChild(head); card.appendChild(bodyEl); card.appendChild(refsEl); card.appendChild(actionsEl);
+  // Sits above the text: says the source did not fit and offers to continue.
+  var clipEl = document.createElement('div'); clipEl.className = 'card-clip'; clipEl.hidden = true;
+  card.appendChild(head); card.appendChild(clipEl); card.appendChild(bodyEl);
+  card.appendChild(refsEl); card.appendChild(actionsEl);
 
   var tabs = {};       // key -> { btn, text }
   var actionBtns = {}; // key -> button
@@ -1321,12 +1370,40 @@ function buildCard(opts) {
     });
   }
 
+  // Draw the "source did not fit" banner for a tab, with a button that runs
+  // the same task over the next slice. Each pass re-clips, so a chapter that
+  // needs three passes simply shows the banner again after the second.
+  function renderClip(k) {
+    var t = tabs[k];
+    clipEl.innerHTML = '';
+    var c = t && t.clip;
+    if (!c) { clipEl.hidden = true; return; }
+    clipEl.hidden = false;
+    var msg = document.createElement('span');
+    msg.className = 'clip-msg';
+    var covered = (c.fromPnum != null && c.lastPnum != null)
+      ? 'Covers paragraphs #' + c.fromPnum + '–#' + c.lastPnum + ' only'
+      : 'Covers only the first part of this text';
+    msg.textContent = '⚠ Too long for one request. ' + covered +
+      (c.nextPnum != null ? '; the rest starts at #' + c.nextPnum + '.' : '.');
+    clipEl.appendChild(msg);
+    if (c.nextPnum != null) {
+      var more = document.createElement('button');
+      more.className = 'clip-more';
+      more.textContent = 'summarize the rest →';
+      more.title = 'Run this task again starting at paragraph #' + c.nextPnum;
+      more.onclick = function (e) { e.stopPropagation(); run(k, null, c.nextPnum); };
+      clipEl.appendChild(more);
+    }
+  }
+
   function show(k) {
     activeKey = k;
     Object.keys(tabs).forEach(function (t) { tabs[t].btn.classList.toggle('active', t === k); });
     Object.keys(actionBtns).forEach(function (t) { actionBtns[t].classList.toggle('cur', t === k); });
     bodyEl.textContent = tabs[k].text || tabs[k].pending || '';
     renderRefs(tabs[k].text);
+    renderClip(k);
     syncBm();
   }
 
@@ -1337,30 +1414,75 @@ function buildCard(opts) {
     btn.className = 'card-tab'; btn.textContent = t.label; btn.title = t.title;
     btn.onclick = function () { if (activeKey !== k) show(k); };
     tabsEl.appendChild(btn);
-    tabs[k] = { btn: btn, text: '', pending: '' };
+    tabs[k] = { btn: btn, text: '', pending: '', clip: null };
     return tabs[k];
   }
 
-  function run(k, onDone) {
+  // fromPnum: continue a clipped run, dropping every paragraph before it.
+  function run(k, onDone, fromPnum) {
     var t = cardTask(k);
     var tab = ensureTab(k);
-    tab.pending = 'Thinking…';
+    // A continuation appends to what is already there, so the tab ends up
+    // holding the whole chapter across however many passes it took. A fresh
+    // run (or a regenerate) starts clean.
+    var prior = fromPnum != null ? tab.text : '';
+    tab.pending = prior ? prior + '\n\nThinking…' : 'Thinking…';
+    tab.clip = null;
     show(k);
     var src = opts.getText();
+    // Continuing: keep only the tail starting at the requested paragraph.
+    if (fromPnum != null) {
+      var rest = src.split('\n\n');
+      var at = -1;
+      for (var ri = 0; ri < rest.length; ri++) {
+        var mm = rest[ri].match(/^\[#(\d+)\]/);
+        if (mm && parseInt(mm[1], 10) === fromPnum) { at = ri; break; }
+      }
+      if (at > 0) src = rest.slice(at).join('\n\n');
+    }
+    var clip = clipNumbered(src, SRC_BUDGET);
+    src = clip.text;
+    var startPnum = fromPnum;
+    if (startPnum == null) { var m0 = src.match(/^\[#(\d+)\]/); startPnum = m0 ? parseInt(m0[1], 10) : null; }
     var sys = typeof t.prompt === 'function' ? t.prompt(src) : t.prompt;
     if (opts.cites && !t.noCite) sys += CITE_RULE;
+    // Tell the model its input is a slice, so it does not imply full coverage.
+    if (clip.clipped) {
+      sys += '\n\nNote: this text was cut short to fit one request. It ends at paragraph #' +
+        clip.lastPnum + ' and the source continues past it. Cover only what you were given ' +
+        'and do not invent or gesture at an ending you cannot see.';
+    }
+    if (fromPnum != null) {
+      sys += '\n\nThis is a continuation: the text begins partway through, at paragraph #' +
+        fromPnum + '. Earlier material is intentionally absent — do not recap it.';
+    }
     // Strip the [#N] paragraph markers so a no-cite task never sees numbers it
     // could echo back into its answer.
     if (opts.cites && t.noCite) src = src.replace(/^\[#\d+\]\s*/gm, '');
     llmComplete(sys, src)
       .then(function (out) {
-        tab.text = out; tab.pending = '';
-        if (activeKey === k) { bodyEl.textContent = out; renderRefs(out); syncBm(); textShownAt = Date.now(); }
+        tab.text = prior
+          ? prior + '\n\n— continued from #' + fromPnum + ' —\n\n' + out
+          : out;
+        out = tab.text;
+        tab.pending = '';
+        tab.clip = clip.clipped
+          ? { fromPnum: startPnum, lastPnum: clip.lastPnum, nextPnum: clip.nextPnum }
+          : null;
+        if (activeKey === k) {
+          bodyEl.textContent = out; renderRefs(out); renderClip(k); syncBm();
+          textShownAt = Date.now();
+        }
         if (onDone) onDone(out);
       })
       .catch(function (e) {
-        tab.text = ''; tab.pending = '⚠ ' + e.message;
-        if (activeKey === k) { bodyEl.textContent = tab.pending; renderRefs(''); syncBm(); }
+        // Keep any earlier parts; only the failed pass is lost, and the banner
+        // stays so the continue button is still there to retry.
+        tab.text = prior;
+        tab.pending = (prior ? prior + '\n\n' : '') + '⚠ ' + e.message;
+        tab.clip = prior && fromPnum != null
+          ? { fromPnum: startPnum, lastPnum: null, nextPnum: fromPnum } : null;
+        if (activeKey === k) { bodyEl.textContent = tab.pending; renderRefs(tab.text); renderClip(k); syncBm(); }
       });
   }
 
