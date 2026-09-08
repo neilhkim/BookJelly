@@ -1220,12 +1220,42 @@ async function llmComplete(system, user) {
   return out || '(empty response)';
 }
 
+// Word count of source text, ignoring the [#N] paragraph markers so a card
+// with many short paragraphs is not credited for words the reader never sees.
+function srcWordCount(src) {
+  var t = String(src || '').replace(/^\[#\d+\]\s*/gm, '').trim();
+  return t ? t.split(/\s+/).length : 0;
+}
+// Build the summary instruction for a given source, as a hard ratio.
+function sumCap(w) {
+  // A third, floored so a very short passage still gets a usable sentence —
+  // but the floor is itself clamped well under the source, because a summary
+  // as long as the original is the exact failure this guards against.
+  return Math.min(Math.max(12, Math.round(w / 3)), Math.max(5, Math.round(w * 0.6)));
+}
+function sumLengthPrompt(src) {
+  var w = srcWordCount(src);
+  var cap = sumCap(w);
+  var target = Math.max(6, Math.round(w / 4));    // aim for a quarter
+  if (target >= cap) target = Math.max(5, cap - 2);
+  return 'Summarize the text in at most ' + cap + ' words; aim for about ' + target + ' words. '
+    + 'The original is ' + w + ' words, and your summary MUST be substantially shorter than it — '
+    + 'no more than a third of its length. Compress aggressively: keep only the main point and drop '
+    + 'detail, examples, and repetition. Shorter than the target is fine; longer than ' + cap
+    + ' words is not. Plain prose, no preamble.';
+}
+
 // ── LLM card ─────────────────────────────────────────────────────────────────
 // One card per source (a chapter, or a paragraph). Every task the user runs
 // becomes its own tab inside the card, so earlier results stay reachable.
 // Pressing a task's button while its tab is already active regenerates it.
 var CARD_TASKS = [
-  { k: 'sum', label: 'sum', title: 'Summary',          prompt: function(src) { var w = src.trim().split(/\s+/).length; return w >= 200 ? 'Summarize in 80-120 words. Plain prose, no preamble.' : w >= 120 ? 'Summarize in 50-70 words. Plain prose, no preamble.' : 'Summarize in about ' + Math.max(15, Math.round(w * 0.25)) + ' words (roughly a quarter of the original). Plain prose, no preamble.'; } },
+  // Length is a ratio of the source, never an absolute band: the old fixed
+  // tiers (80-120 words for anything >=200) let a summary run to well over
+  // half the original, which is no summary at all. A third is the hard
+  // ceiling and a quarter the target, with a floor so very short paragraphs
+  // still get a readable sentence rather than a fragment.
+  { k: 'sum', label: 'sum', title: 'Summary',          prompt: function(src) { return sumLengthPrompt(src); }, maxWords: function(src) { return sumCap(srcWordCount(src)); } },
   { k: 'sho', label: 'sho', title: 'Shorter',          prompt: 'Summarize in 30-50 words. Plain prose, no preamble.' },
   { k: 'lon', label: 'lon', title: 'Longer',           prompt: 'Summarize in 200-250 words. Plain prose, no preamble.' },
   { k: 'eli', label: 'eli', title: 'ELI5',             prompt: "Explain like I'm 5 years old in 60-100 words. Simple language, no preamble." },
@@ -1462,7 +1492,27 @@ function buildCard(opts) {
     // Strip the [#N] paragraph markers so a no-cite task never sees numbers it
     // could echo back into its answer.
     if (opts.cites && t.noCite) src = src.replace(/^\[#\d+\]\s*/gm, '');
+    // A prompt alone does not guarantee length — models overshoot word budgets
+    // routinely. For tasks that declare a maxWords, measure the result and, if
+    // it is over, retry once with the miss stated plainly. One retry only, so a
+    // stubborn model costs at most double rather than looping.
+    var srcForRun = src;
+    function enforce(out) {
+      var lim = t.maxWords && t.maxWords(srcForRun);
+      if (!lim) return Promise.resolve(out);
+      if (srcWordCount(out) <= lim) return Promise.resolve(out);
+      return llmComplete(
+        sys + '\n\nYour previous attempt was ' + srcWordCount(out) + ' words, over the ' + lim +
+        '-word limit. Rewrite it in ' + lim + ' words or fewer. Cut detail until it fits.',
+        srcForRun
+      ).then(function (retry) {
+        // Keep whichever actually came in shorter; a failed retry is not a
+        // reason to show the reader something worse than the first attempt.
+        return srcWordCount(retry) < srcWordCount(out) ? retry : out;
+      }).catch(function () { return out; });
+    }
     llmComplete(sys, src)
+      .then(enforce)
       .then(function (out) {
         tab.text = prior
           ? prior + '\n\n— continued from #' + fromPnum + ' —\n\n' + out
