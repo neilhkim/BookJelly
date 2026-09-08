@@ -47,6 +47,7 @@ select, input[type=text], input[type=password] {
   display: flex; align-items: center; gap: 6px;
   padding: 7px 12px; background: var(--bg2);
   border-bottom: 1px solid var(--line); flex: 0 0 auto; min-height: 50px;
+  position: relative;
 }
 .brand { font-weight: 700; color: var(--accent); letter-spacing: .03em; white-space: nowrap; }
 #book-title-bar {
@@ -61,6 +62,42 @@ select, input[type=text], input[type=password] {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .icon-btn { padding: 6px 9px; font-size: 16px; border-radius: 7px; flex: 0 0 auto; }
+#book-title-bar { cursor: pointer; border-radius: 6px; padding: 2px 6px; margin: -2px -6px; }
+#book-title-bar:hover { background: var(--bg3, rgba(127,127,127,.12)); }
+
+/* Book info popup: the toolbar truncates long titles, so the full metadata —
+   and the per-field source toggles — live in this panel instead. */
+#book-info {
+  position: absolute; top: 52px; left: 50%; transform: translateX(-50%);
+  z-index: 60; min-width: 300px; max-width: min(460px, calc(100vw - 24px));
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 9px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, .38);
+  padding: 12px 14px 13px;
+}
+#book-info[hidden] { display: none; }
+#book-info .bi-head {
+  grid-column: 1 / -1; font-size: 10.5px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--faint); margin-bottom: 4px;
+}
+#book-info .bi-row {
+  display: grid; grid-template-columns: 52px 1fr auto; gap: 0 10px;
+  align-items: baseline; margin-bottom: 7px;
+}
+#book-info .bi-row:last-child { margin-bottom: 0; }
+#book-info .bi-label { font-size: 11px; color: var(--faint); }
+#book-info .bi-value {
+  font-size: 13px; color: var(--text); overflow-wrap: anywhere; line-height: 1.35;
+}
+#book-info .bi-value.bi-empty { color: var(--faint); font-style: italic; }
+#book-info .bi-cycle {
+  background: none; border: 1px solid var(--border); border-radius: 5px;
+  color: var(--faint); font-size: 11px; padding: 1px 5px; cursor: pointer; line-height: 1.4;
+}
+#book-info .bi-cycle:hover:not(:disabled) { color: var(--text); border-color: var(--accent-dim); }
+#book-info .bi-cycle:disabled { opacity: .35; cursor: default; }
+#book-info .bi-src {
+  grid-column: 2 / -1; font-size: 10.5px; color: var(--faint); margin-top: 1px;
+}
 
 /* ── Settings ── */
 #settings-panel {
@@ -661,10 +698,11 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   <div id="toolbar">
     <button id="menu-btn" class="icon-btn" title="Toggle sidebar">☰</button>
     <span class="brand">BookJelly</span>
-    <span id="book-title-bar">
+    <span id="book-title-bar" title="Show book info">
       <span id="book-title-text"></span>
       <span id="book-author-text"></span>
     </span>
+    <div id="book-info" hidden></div>
     <button id="bm-btn" class="icon-btn" title="Save place" style="display:none">🔖</button>
     <button id="open-btn" style="white-space:nowrap;flex:0 0 auto;font-size:13px;padding:5px 11px">Open EPUB</button>
     <button id="cfg-btn" class="icon-btn" title="Settings">⚙</button>
@@ -1669,6 +1707,130 @@ var TITLE_METHODS = [
   { k: 'file', label: 'File name' }
 ];
 
+// ── Book metadata (title / author / year) ─────────────────────────────────────
+// Publishers disagree about where each of these lives, and EPUB 2 vs 3 moved
+// some of them, so every plausible source is collected up front and the reader
+// can cycle through them when the first guess is wrong. Year is the worst
+// offender: dc:date often holds the ebook conversion date rather than the
+// original publication, so the copyright line is frequently the truer answer.
+var META_FIELDS = [
+  // 'main' leads: it exists only when the book explicitly flags which of its
+  // several dc:title elements is the real one, so it beats document order.
+  { k: 'title',  label: 'Title',  methods: [
+    { k: 'main',  label: 'dc:title (main)' },
+    { k: 'opf',   label: 'dc:title' },
+    { k: 'joined', label: 'All dc:title parts' },
+    { k: 'calibre', label: 'Calibre metadata' },
+    { k: 'doc',   label: 'Title page' }
+  ] },
+  // 'flip' leads: a great many EPUBs store the author in "Surname, Given"
+  // sort order, which reads wrong in a header, and flipping only ever
+  // produces a value when the name really was in that form.
+  { k: 'author', label: 'Author', methods: [
+    { k: 'flip',   label: 'dc:creator, given-name first' },
+    { k: 'opf',    label: 'dc:creator' },
+    { k: 'aut',    label: 'dc:creator (role=aut)' },
+    { k: 'fileas', label: 'file-as name' },
+    { k: 'all',    label: 'All dc:creator entries' },
+    { k: 'contrib', label: 'dc:contributor' }
+  ] },
+  { k: 'year',   label: 'Year',   methods: [
+    { k: 'orig',     label: 'dc:date (original publication)' },
+    { k: 'pub',      label: 'dc:date (publication)' },
+    { k: 'date',     label: 'dc:date' },
+    { k: 'rights',   label: 'Copyright line' },
+    { k: 'modified', label: 'dcterms:modified' }
+  ] }
+];
+
+// "Surname, Given" is a sorting form, not a display name — flip it so the
+// header reads the way a person would say it.
+function flipName(n) {
+  var m = /^\s*([^,]+),\s*([^,]+)\s*$/.exec(n || '');
+  return m ? (m[2].trim() + ' ' + m[1].trim()) : '';
+}
+function firstYear(s) {
+  var m = /\b(1[0-9]{3}|20[0-9]{2})\b/.exec(s || '');
+  return m ? m[1] : '';
+}
+
+function extractBookMeta(opfDoc, dc) {
+  var t = {}, a = {}, y = {};
+  var opf = 'http://www.idpf.org/2007/opf';
+  function els(ns, name) {
+    return Array.prototype.slice.call(opfDoc.getElementsByTagNameNS(ns, name));
+  }
+  function txt(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
+  // EPUB 3 attaches extra facts to an element by id via <meta refines="#id">.
+  function refine(el, prop) {
+    var id = el && el.getAttribute('id');
+    if (!id) return '';
+    var metas = els(opf, 'meta').concat(Array.prototype.slice.call(opfDoc.getElementsByTagName('meta')));
+    for (var i = 0; i < metas.length; i++) {
+      if (metas[i].getAttribute('refines') === '#' + id &&
+          metas[i].getAttribute('property') === prop) return txt(metas[i]);
+    }
+    return '';
+  }
+
+  // Title. A book that splits its name across several dc:title elements needs
+  // the one marked "main", not simply the first in document order.
+  var titles = els(dc, 'title');
+  t.opf = txt(titles[0]);
+  for (var i = 0; i < titles.length; i++) {
+    if (refine(titles[i], 'title-type') === 'main') { t.main = txt(titles[i]); break; }
+  }
+  if (titles.length > 1) {
+    t.joined = titles.map(txt).filter(Boolean).join(': ');
+  }
+
+  // Author. Roles, sort-order names and multiple creators all show up here.
+  var creators = els(dc, 'creator');
+  a.opf = txt(creators[0]);
+  for (var ci = 0; ci < creators.length; ci++) {
+    var role = creators[ci].getAttributeNS(opf, 'role') || creators[ci].getAttribute('opf:role') ||
+               refine(creators[ci], 'role');
+    if (role === 'aut') { a.aut = txt(creators[ci]); break; }
+  }
+  var fa = creators[0] && (creators[0].getAttributeNS(opf, 'file-as') ||
+           creators[0].getAttribute('opf:file-as') || refine(creators[0], 'file-as'));
+  if (fa) a.fileas = fa.replace(/\s+/g, ' ').trim();
+  a.flip = flipName(a.opf);
+  if (creators.length > 1) a.all = creators.map(txt).filter(Boolean).join(', ');
+  var contribs = els(dc, 'contributor');
+  a.contrib = txt(contribs[0]);
+
+  // Year. opf:event distinguishes the original publication from this edition's.
+  var dates = els(dc, 'date');
+  for (var di = 0; di < dates.length; di++) {
+    var ev = dates[di].getAttributeNS(opf, 'event') || dates[di].getAttribute('opf:event') || '';
+    var yv = firstYear(txt(dates[di]));
+    if (!yv) continue;
+    if (ev === 'original-publication' || ev === 'creation') { if (!y.orig) y.orig = yv; }
+    else if (ev === 'publication') { if (!y.pub) y.pub = yv; }
+    // Unlabelled dc:date is kept as its own candidate — in Calibre-converted
+    // books it is the conversion date, which is exactly the wrong answer the
+    // reader needs to be able to cycle away from (or back to).
+    else if (!y.date) y.date = yv;
+  }
+  var rights = els(dc, 'rights');
+  y.rights = firstYear(txt(rights[0]));
+  var allMeta = Array.prototype.slice.call(opfDoc.getElementsByTagName('meta'));
+  for (var mi = 0; mi < allMeta.length; mi++) {
+    var prop = allMeta[mi].getAttribute('property') || '';
+    var nm = allMeta[mi].getAttribute('name') || '';
+    if (prop === 'dcterms:modified' && !y.modified) y.modified = firstYear(txt(allMeta[mi]));
+    if (nm === 'calibre:title_sort' && !t.calibre) t.calibre = allMeta[mi].getAttribute('content') || '';
+  }
+
+  function clean(o) {
+    var out = {};
+    for (var k in o) if (o[k]) out[k] = o[k];
+    return out;
+  }
+  return { title: clean(t), author: clean(a), year: clean(y) };
+}
+
 function extractTitleCandidates(doc, body, href, bookTitle, tocMap, fullPath) {
   var t = {};
   var base = href.split('#')[0];
@@ -1730,6 +1892,115 @@ function applyTitleMethod(method) {
   if (chapterRendered) buildNav();
 }
 
+// Which extraction method is in force per field. Stored per book, not globally:
+// a correction is about this book's odd metadata, and a reader who fixed one
+// book's year should not have it forced onto the next.
+function metaMethods() {
+  var d = getBookData();
+  return d.metaMethods || {};
+}
+function setMetaMethod(k, v) {
+  var d = getBookData();
+  d.metaMethods = d.metaMethods || {};
+  d.metaMethods[k] = v;
+  saveBookData(d);
+}
+function metaField(k) {
+  for (var i = 0; i < META_FIELDS.length; i++) if (META_FIELDS[i].k === k) return META_FIELDS[i];
+  return null;
+}
+// Only methods that actually yielded something for this book are offered, and
+// duplicates are dropped: several sources routinely agree (dc:creator, role=aut
+// and file-as are often the same string), and cycling through repeats of the
+// value already on screen would look like a dead button.
+function metaUsable(k) {
+  var f = metaField(k), c = (book && book.meta && book.meta[k]) || {};
+  if (!f) return [];
+  var seen = {};
+  return f.methods.filter(function (m) {
+    if (!c[m.k] || seen[c[m.k]]) return false;
+    seen[c[m.k]] = 1;
+    return true;
+  });
+}
+function metaValue(k) {
+  var usable = metaUsable(k);
+  if (!usable.length) return { value: '', method: null };
+  var want = metaMethods()[k];
+  var pick = usable.filter(function (m) { return m.k === want; })[0] || usable[0];
+  return { value: book.meta[k][pick.k], method: pick };
+}
+function cycleMetaMethod(k) {
+  var usable = metaUsable(k);
+  if (usable.length < 2) return;
+  var cur = metaValue(k).method;
+  var at = usable.map(function (m) { return m.k; }).indexOf(cur ? cur.k : '');
+  setMetaMethod(k, usable[(at + 1) % usable.length].k);
+  applyBookMeta();
+  renderBookInfo();
+}
+
+// Push the chosen title/author back into the toolbar, so a correction made in
+// the info panel is visible without reopening the book.
+function applyBookMeta() {
+  if (!book) return;
+  var t = metaValue('title').value, a = metaValue('author').value;
+  if (t) book.title = t;
+  book.creator = a || book.creator;
+  document.getElementById('book-title-text').textContent = book.title;
+  document.getElementById('book-author-text').textContent = book.creator || '';
+}
+
+function renderBookInfo() {
+  var panel = document.getElementById('book-info');
+  if (!panel) return;
+  panel.innerHTML = '';
+  if (!book) { panel.textContent = 'No book open.'; return; }
+  var h = document.createElement('div');
+  h.className = 'bi-head';
+  h.textContent = 'Book info';
+  panel.appendChild(h);
+
+  META_FIELDS.forEach(function (f) {
+    var row = document.createElement('div');
+    row.className = 'bi-row';
+    var lab = document.createElement('span');
+    lab.className = 'bi-label';
+    lab.textContent = f.label;
+    row.appendChild(lab);
+
+    var mv = metaValue(f.k);
+    var val = document.createElement('span');
+    val.className = 'bi-value' + (mv.value ? '' : ' bi-empty');
+    val.textContent = mv.value || 'not found';
+    row.appendChild(val);
+
+    var usable = metaUsable(f.k);
+    var btn = document.createElement('button');
+    btn.className = 'bi-cycle';
+    btn.textContent = '⟳';
+    if (usable.length < 2) {
+      btn.disabled = true;
+      btn.title = usable.length
+        ? 'Only one source for this field: ' + usable[0].label
+        : 'This book records no ' + f.label.toLowerCase();
+    } else {
+      btn.title = 'From: ' + (mv.method ? mv.method.label : '?') +
+        ' (' + (usable.map(function (m) { return m.k; }).indexOf(mv.method.k) + 1) +
+        ' of ' + usable.length + ') — click for another source';
+      btn.onclick = function (e) { e.stopPropagation(); cycleMetaMethod(f.k); };
+    }
+    row.appendChild(btn);
+
+    var src = document.createElement('div');
+    src.className = 'bi-src';
+    src.textContent = mv.method ? mv.method.label : '—';
+    row.appendChild(src);
+
+    panel.appendChild(row);
+  });
+}
+
 function cycleTitleMethod() {
   if (!book) return;
   // Skip methods that produced nothing for this book — cycling through
@@ -1765,6 +2036,7 @@ async function parseEpub(buf) {
   var creatorEl = opfDoc.getElementsByTagNameNS(dc, 'creator')[0];
   var bookTitle = (titleEl && titleEl.textContent.trim()) || 'Untitled';
   var bookCreator = (creatorEl && creatorEl.textContent.trim()) || '';
+  var metaCands = extractBookMeta(opfDoc, dc);
   var manifest = {};
   var items = opfDoc.querySelectorAll('manifest > item');
   for (var i = 0; i < items.length; i++) {
@@ -1844,7 +2116,7 @@ async function parseEpub(buf) {
     chapters.push({ title: '', titles: titles, body: body, href: m.href, isPart: isPart });
   }
   if (!chapters.length) throw new Error('No readable chapters found in this EPUB.');
-  return { title: bookTitle, creator: bookCreator, chapters: chapters };
+  return { title: bookTitle, creator: bookCreator, meta: metaCands, chapters: chapters };
 }
 
 // ── Bookmark ──────────────────────────────────────────────────────────────────
@@ -2101,6 +2373,9 @@ function renderBook(b) {
   initBook(b);
   document.getElementById('book-title-text').textContent = b.title;
   document.getElementById('book-author-text').textContent = b.creator || '';
+  applyBookMeta();
+  var biPanel = document.getElementById('book-info');
+  if (biPanel) biPanel.hidden = true;
   // Open sidebar on desktop when book loads (unless user had it closed)
   if (!cfg.sidebarClosed && window.innerWidth > 680) {
     document.getElementById('sidebar').classList.remove('collapsed');
@@ -3154,6 +3429,18 @@ document.addEventListener('DOMContentLoaded', function () {
     saveCfg();
   };
 
+  document.getElementById('book-title-bar').onclick = function () {
+    var p = document.getElementById('book-info');
+    if (p.hidden) { renderBookInfo(); p.hidden = false; }
+    else p.hidden = true;
+  };
+
+  document.addEventListener('mousedown', function (e) {
+    var p = document.getElementById('book-info');
+    var bar = document.getElementById('book-title-bar');
+    if (!p.hidden && !p.contains(e.target) && !bar.contains(e.target)) p.hidden = true;
+  }, true);
+
   document.getElementById('cfg-btn').onclick = function () {
     var p = document.getElementById('settings-panel');
     p.hidden = !p.hidden;
@@ -3335,9 +3622,11 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
 
-    // Escape — hard stop for all speech, whatever started it
+    // Escape — dismiss the book-info popup if it is up, else hard stop all speech
     if (e.key === 'Escape') {
       e.preventDefault();
+      var biPanel = document.getElementById('book-info');
+      if (biPanel && !biPanel.hidden) { biPanel.hidden = true; return; }
       var stopBtn = document.getElementById('tts-stop-btn');
       if (stopBtn) stopBtn.onclick();
       return;
