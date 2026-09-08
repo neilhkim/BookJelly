@@ -463,6 +463,9 @@ body.hide-notes .note-area { display: none !important; }
   padding: 8px 12px 10px; margin: 4px 0 18px;
 }
 .llm-card.card-inline { margin: 2px 0 10px; }
+/* A card appended below the paragraph it summarizes needs breathing room
+   above it, since the paragraph's own bottom margin is collapsed away. */
+.para-wrap > .llm-card:last-child { margin-top: 10px; }
 .card-head {
   display: flex; align-items: center; gap: 6px;
   border-bottom: 1px solid var(--accent-dim); margin-bottom: 9px; padding-bottom: 2px;
@@ -1370,6 +1373,81 @@ var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa
 function proseWraps() {
   return Array.prototype.slice.call(document.querySelectorAll('#content-inner .para-wrap.prose'));
 }
+// Range summaries (|->s, s->|, smrz ch., s+t) sit at the BOTTOM of the last
+// paragraph they cover, so the card appears exactly where the summarized text
+// stops rather than above where it starts.
+function appendCardToWrap(card, wrap) {
+  wrap.appendChild(card);
+}
+// A clipped range summary continues as a NEW card rather than growing the old
+// one: pass 2 gets its own card under the last paragraph pass 2 covers, the
+// same way pass 1 sits under the last paragraph pass 1 covered. Chains freely —
+// each continuation is itself continuable.
+// baseOpts: the buildCard opts of the run being continued (getText must return
+// the FULL numbered source; the card clips it again from fromPnum).
+function spawnContinuationCard(baseOpts, taskKey, fromPnum, cls) {
+  var opts = {};
+  Object.keys(baseOpts).forEach(function (k) { opts[k] = baseOpts[k]; });
+  // Drop everything before the continuation point, so this card's own source
+  // (and therefore its citations and its next clip) starts where it resumes.
+  opts.getText = function () {
+    return sliceNumberedFrom(baseOpts.getText(), fromPnum);
+  };
+  opts.bidx = String(baseOpts.bidx == null ? 'c' : baseOpts.bidx) + '+' + fromPnum;
+  opts.srcLabel = (baseOpts.srcLabel || 'text') + ' (from #' + fromPnum + ')';
+  // Run the task ourselves below (we need the completion callback), so the
+  // card must not auto-run it on construction.
+  opts.initial = null;
+  // Chain: this card's own clip continues from *this* card, so labels and the
+  // next slice stay anchored to the pass the reader is actually looking at.
+  if (baseOpts.onContinue) {
+    opts.onContinue = function (k, next) { spawnContinuationCard(opts, k, next, cls); };
+  }
+  var card = buildCard(opts);
+  if (cls) card.classList.add(cls);
+  var badge = document.createElement('div');
+  badge.className = 'span-badge';
+  badge.textContent = 'continued from #' + fromPnum;
+  card.insertBefore(badge, card.firstChild);
+  // Park it at the continuation point first; once the run reports how far it
+  // actually got, move it down to the last paragraph it covered.
+  var host = wrapByParaNum(fromPnum);
+  var all = proseWraps();
+  appendCardToWrap(card, host || (all.length ? all[all.length - 1] : null));
+  var srcText = opts.getText();
+  card.__runTask(taskKey, function () {
+    placeCardAtCoverageEnd(card, taskKey, srcText);
+  });
+  return card;
+}
+
+// Re-home a card under the last paragraph its task covered. When the pass was
+// itself clipped that is clip.lastPnum; otherwise it ran to the end of its
+// source, so the last paragraph in that source.
+function placeCardAtCoverageEnd(card, taskKey, srcText) {
+  var clip = card.__tabClip(taskKey);
+  var endNum = clip && clip.lastPnum != null ? clip.lastPnum : lastPnumOf(srcText);
+  var host = endNum != null ? wrapByParaNum(endNum) : null;
+  if (!host) { var all = proseWraps(); host = all.length ? all[all.length - 1] : null; }
+  if (host && card.parentNode !== host) appendCardToWrap(card, host);
+}
+
+// Drop every [#N] paragraph before fromPnum from numbered source text.
+function sliceNumberedFrom(src, fromPnum) {
+  var paras = src.split('\n\n');
+  for (var i = 0; i < paras.length; i++) {
+    var m = paras[i].match(/^\[#(\d+)\]/);
+    if (m && parseInt(m[1], 10) === fromPnum) return paras.slice(i).join('\n\n');
+  }
+  return src;
+}
+
+// Highest [#N] marker in numbered source text.
+function lastPnumOf(src) {
+  var re = /\[#(\d+)\]/g, m, last = null;
+  while ((m = re.exec(src || ''))) last = parseInt(m[1], 10);
+  return last;
+}
 function wrapByParaNum(n) {
   return document.querySelector('#content-inner .para-wrap.prose[data-pnum="' + n + '"]');
 }
@@ -1416,7 +1494,11 @@ function jumpToParaNum(n) {
 }
 
 function buildCard(opts) {
-  // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline, cites }
+  // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline, cites,
+  //         onContinue(taskKey, fromPnum) }
+  // onContinue: when set, a clipped card's "summarize the rest" hands the next
+  // slice to the caller instead of appending in place, so the continuation can
+  // become its own card under the last paragraph *it* covers.
   var card = document.createElement('div');
   card.className = 'llm-card' + (opts.inline ? ' card-inline' : '');
 
@@ -1499,7 +1581,11 @@ function buildCard(opts) {
       more.className = 'clip-more';
       more.textContent = 'summarize the rest →';
       more.title = 'Run this task again starting at paragraph #' + c.nextPnum;
-      more.onclick = function (e) { e.stopPropagation(); run(k, null, c.nextPnum); };
+      more.onclick = function (e) {
+        e.stopPropagation();
+        if (opts.onContinue) opts.onContinue(k, c.nextPnum);
+        else run(k, null, c.nextPnum);
+      };
       clipEl.appendChild(more);
     }
   }
@@ -1666,6 +1752,7 @@ function buildCard(opts) {
   card.__runTask = run;
   card.__showTask = show;
   card.__tabText = function (k) { return tabs[k] && tabs[k].text; };
+  card.__tabClip = function (k) { return tabs[k] && tabs[k].clip; };
   // Speak text as if the user had clicked the card body, so the highlight
   // state matches what is actually playing.
   card.__speak = function (text) {
@@ -2510,13 +2597,19 @@ function goChapter(i, skipScrollReset) {
   // right after the bar — the only difference is which task it starts on.
   function openChapterCard(initial) {
     sumBtn.disabled = true; funBtn.disabled = true;
-    var card = buildCard({
+    var chOpts = {
       getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
       buttons: CARD_BUTTONS,
       initial: initial, cites: true,
-    });
-    sumBar.after(card);
+    };
+    chOpts.onContinue = function (k, from) { spawnContinuationCard(chOpts, k, from); };
+    var card = buildCard(chOpts);
+    // End of the chapter, not under the heading: the card covers the whole
+    // chapter, so it belongs where the chapter finishes.
+    var allWraps = proseWraps();
+    if (allWraps.length) appendCardToWrap(card, allWraps[allWraps.length - 1]);
+    else sumBar.after(card);
   }
   sumBtn.onclick = function () { openChapterCard('sum'); };
   funBtn.onclick = function () { openChapterCard('fun'); };
@@ -2732,16 +2825,16 @@ function goChapter(i, skipScrollReset) {
             e.stopPropagation();
             var existing = w.querySelector('.card-until');
             if (existing) { existing.remove(); return; }
-            var c = buildCard({
+            var uOpts = {
               getText: textUntilHere,
               ci: i, bidx: 'u' + capturedPnum, srcLabel: 'read so far',
               buttons: CARD_BUTTONS,
               initial: 'sum', inline: true, cites: true,
-            });
+            };
+            uOpts.onContinue = function (k, from) { spawnContinuationCard(uOpts, k, from, 'card-until'); };
+            var c = buildCard(uOpts);
             c.classList.add('card-until');
-            var aiBarEl2 = w.querySelector('.para-ai-bar');
-            if (aiBarEl2 && aiBarEl2.nextSibling) w.insertBefore(c, aiBarEl2.nextSibling);
-            else w.insertBefore(c, w.firstChild);
+            appendCardToWrap(c, w);
           };
         })(currentPnum, wrap);
 
@@ -2767,18 +2860,20 @@ function goChapter(i, skipScrollReset) {
           }
           fromBtn2.onclick = function (e) {
             e.stopPropagation();
-            var existing = w2.querySelector('.card-from');
+            var all2 = proseWraps();
+            var host2 = all2.length ? all2[all2.length - 1] : w2;
+            var existing = host2.querySelector('.card-from');
             if (existing) { existing.remove(); return; }
-            var c = buildCard({
+            var fOpts = {
               getText: textFromHere,
               ci: i, bidx: 'f' + capturedPnum2, srcLabel: 'from here to end',
               buttons: CARD_BUTTONS,
               initial: 'sum', inline: true, cites: true,
-            });
+            };
+            fOpts.onContinue = function (k, from) { spawnContinuationCard(fOpts, k, from, 'card-from'); };
+            var c = buildCard(fOpts);
             c.classList.add('card-from');
-            var aiBarEl3 = w2.querySelector('.para-ai-bar');
-            if (aiBarEl3 && aiBarEl3.nextSibling) w2.insertBefore(c, aiBarEl3.nextSibling);
-            else w2.insertBefore(c, w2.firstChild);
+            appendCardToWrap(c, host2);
           };
         })(currentPnum, wrap);
 
@@ -3061,9 +3156,7 @@ function shoFocusedAndSpeak() {
       inline: true,
     });
     card.classList.add('card-para');
-    var aiBarEl = wrap.querySelector('.para-ai-bar');
-    if (aiBarEl && aiBarEl.nextSibling) wrap.insertBefore(card, aiBarEl.nextSibling);
-    else wrap.insertBefore(card, wrap.firstChild);
+    appendCardToWrap(card, wrap);
   }
   var existing = card.__tabText('sho');
   if (existing) { card.__showTask('sho'); card.__speak(existing); }
@@ -3103,21 +3196,21 @@ function shoSpanAndSpeak(n) {
   var existingCard = lastWrap.querySelector('.card-span[data-span="' + key + '"]');
   var card = existingCard;
   if (!card) {
-    card = buildCard({
+    var spanOpts = {
       getText: function () { return numberedText(picked); },
       ci: chIdx, bidx: key, srcLabel: 'paragraphs #' + fromNum + '–#' + toNum,
       buttons: CARD_BUTTONS,
       inline: true, cites: true,
-    });
+    };
+    spanOpts.onContinue = function (k, from) { spawnContinuationCard(spanOpts, k, from, 'card-span'); };
+    card = buildCard(spanOpts);
     card.classList.add('card-span');
     card.dataset.span = key;
     var badge = document.createElement('div');
     badge.className = 'span-badge';
     badge.textContent = '#' + fromNum + ' – #' + toNum + ' (' + picked.length + ' paragraphs)';
     card.insertBefore(badge, card.firstChild);
-    var aiBarEl = lastWrap.querySelector('.para-ai-bar');
-    if (aiBarEl && aiBarEl.nextSibling) lastWrap.insertBefore(card, aiBarEl.nextSibling);
-    else lastWrap.insertBefore(card, lastWrap.firstChild);
+    appendCardToWrap(card, lastWrap);
   }
   var existing = card.__tabText('sho');
   if (existing) { card.__showTask('sho'); card.__speak(existing); }
