@@ -318,12 +318,6 @@ select, input[type=text], input[type=password] {
   opacity: 1; color: #fff; border-color: var(--read);
   background: var(--read);
 }
-.para-wrap.para-hl {
-  border-left: 3px solid var(--fav); padding-left: 8px;
-  background: color-mix(in srgb, var(--fav) 10%, transparent);
-  border-radius: 0 5px 5px 0;
-}
-.para-wrap.para-hl.speaking { border-left-color: var(--tts); }
 .para-wrap.para-focused {
   border-left: 4px solid var(--accent); padding-left: 8px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -434,12 +428,6 @@ body.hide-notes .note-area { display: none !important; }
   color: var(--accent); border-color: var(--accent-dim);
   background: color-mix(in srgb, var(--accent-dim) 30%, var(--bg2));
 }
-.card-bm {
-  flex: 0 0 auto; font-size: 12px; padding: 2px 7px; border-radius: 5px;
-  border-color: transparent; opacity: .45; filter: grayscale(1);
-}
-.card-bm:hover:not(:disabled) { opacity: .9; background: none; }
-.card-bm.on { opacity: 1; filter: none; border-color: var(--fav); }
 .card-body {
   font-size: 13px; color: var(--dim); line-height: 1.65;
   cursor: pointer; user-select: none; white-space: pre-wrap;
@@ -486,47 +474,6 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   border-radius: 6px; cursor: pointer;
 }
 .card-actions button.cur { background: var(--accent-dim); color: var(--text); }
-
-/* ── Bookmarked-card list ── */
-.bm-item { position: relative; padding: 9px 30px 9px 12px; border-bottom: 1px solid var(--line); font-size: 13px; cursor: pointer; line-height: 1.5; }
-.bm-item:hover { background: var(--card); }
-.bm-item .bm-meta { font-size: 10.5px; color: var(--faint); margin-bottom: 3px; text-transform: uppercase; letter-spacing: .05em; }
-.bm-item .bm-text { color: var(--dim); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.bm-item .bm-del {
-  position: absolute; top: 6px; right: 6px; font-size: 11px; padding: 1px 6px;
-  border-color: transparent; color: var(--faint); opacity: 0;
-}
-.bm-item:hover .bm-del { opacity: 1; }
-
-/* ── Sidebar tabs ── */
-#sidebar-tabs {
-  display: flex; gap: 0; flex: 0 0 auto; border-bottom: 1px solid var(--line);
-}
-.sidebar-tab {
-  flex: 1; font-size: 12px; padding: 8px 6px; border-radius: 0; border: none;
-  border-bottom: 2px solid transparent; color: var(--dim); background: none;
-  cursor: pointer; white-space: nowrap;
-}
-.sidebar-tab:hover:not(:disabled) { background: var(--card); border-color: transparent; }
-.sidebar-tab.active { color: var(--text); border-bottom-color: var(--accent); }
-#sidebar.collapsed #sidebar-tabs { display: none; }
-#favs-panel, #bms-panel { flex: 1; overflow-y: auto; padding: 0 0 12px; }
-#favs-panel[hidden], #bms-panel[hidden] { display: none; }
-.sidebar-tab { padding: 8px 4px; font-size: 11.5px; }
-.fav-item {
-  padding: 9px 12px; border-bottom: 1px solid var(--line);
-  font-size: 13px; cursor: pointer; line-height: 1.5;
-}
-.fav-item:hover { background: var(--card); }
-.fav-item .fav-ch {
-  font-size: 10.5px; color: var(--faint); margin-bottom: 3px;
-  text-transform: uppercase; letter-spacing: .05em;
-}
-.fav-item .fav-text {
-  color: var(--dim); display: -webkit-box;
-  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.fav-empty { padding: 18px 14px; color: var(--faint); font-size: 12.5px; font-style: italic; }
 
 /* ── Floating para-nav ── */
 #para-nav {
@@ -679,19 +626,8 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 
   <div id="body">
     <div id="sidebar">
-      <div id="sidebar-tabs">
-        <button class="sidebar-tab active" id="tab-toc">Contents</button>
-        <button class="sidebar-tab" id="tab-favs">★ Favs</button>
-        <button class="sidebar-tab" id="tab-bms">🔖 Cards</button>
-      </div>
       <button id="title-method-btn" style="display:none">⟳ Auto</button>
       <ul id="toc-list"></ul>
-      <div id="favs-panel" hidden>
-        <div id="favs-list"></div>
-      </div>
-      <div id="bms-panel" hidden>
-        <div id="bms-list"></div>
-      </div>
     </div>
     <div id="overlay"></div>
 
@@ -1338,8 +1274,6 @@ function buildCard(opts) {
 
   var head = document.createElement('div'); head.className = 'card-head';
   var tabsEl = document.createElement('div'); tabsEl.className = 'card-tabs';
-  var bmBtn = document.createElement('button');
-  bmBtn.className = 'card-bm'; bmBtn.textContent = '🔖'; bmBtn.title = 'Bookmark this card';
   var foldBtn = document.createElement('button');
   foldBtn.className = 'card-fold'; foldBtn.textContent = '▾';
   foldBtn.title = 'Fold this card';
@@ -1349,7 +1283,7 @@ function buildCard(opts) {
     foldBtn.textContent = folded ? '▸' : '▾';
     foldBtn.title = folded ? 'Unfold this card' : 'Fold this card';
   };
-  head.appendChild(tabsEl); head.appendChild(foldBtn); head.appendChild(bmBtn);
+  head.appendChild(tabsEl); head.appendChild(foldBtn);
 
   var bodyEl = document.createElement('div'); bodyEl.className = 'card-body';
   var actionsEl = document.createElement('div'); actionsEl.className = 'card-actions';
@@ -1368,14 +1302,6 @@ function buildCard(opts) {
   // generated card lands under the pointer) is ignored rather than toggling TTS.
   var textShownAt = 0;
   var CLICK_GUARD_MS = 400;
-
-  function bmKeyOf(k) { return opts.ci + ':' + (opts.bidx == null ? 'ch' : opts.bidx) + ':' + k; }
-
-  function syncBm() {
-    var on = activeKey && findCardBm(bmKeyOf(activeKey)) !== -1;
-    bmBtn.classList.toggle('on', !!on);
-    bmBtn.disabled = !activeKey || !tabs[activeKey] || !tabs[activeKey].text;
-  }
 
   // Pull the (#N) citations the model wrote, in first-mention order.
   function renderRefs(text) {
@@ -1437,7 +1363,6 @@ function buildCard(opts) {
     bodyEl.textContent = tabs[k].text || tabs[k].pending || '';
     renderRefs(tabs[k].text);
     renderClip(k);
-    syncBm();
   }
 
   function ensureTab(k) {
@@ -1523,7 +1448,7 @@ function buildCard(opts) {
           ? { fromPnum: startPnum, lastPnum: clip.lastPnum, nextPnum: clip.nextPnum }
           : null;
         if (activeKey === k) {
-          bodyEl.textContent = out; renderRefs(out); renderClip(k); syncBm();
+          bodyEl.textContent = out; renderRefs(out); renderClip(k);
           textShownAt = Date.now();
         }
         if (onDone) onDone(out);
@@ -1535,7 +1460,7 @@ function buildCard(opts) {
         tab.pending = (prior ? prior + '\n\n' : '') + '⚠ ' + e.message;
         tab.clip = prior && fromPnum != null
           ? { fromPnum: startPnum, lastPnum: null, nextPnum: fromPnum } : null;
-        if (activeKey === k) { bodyEl.textContent = tab.pending; renderRefs(tab.text); renderClip(k); syncBm(); }
+        if (activeKey === k) { bodyEl.textContent = tab.pending; renderRefs(tab.text); renderClip(k); }
       });
   }
 
@@ -1568,17 +1493,6 @@ function buildCard(opts) {
     ttsSpeak(txt).catch(function () {});
   };
 
-  bmBtn.onclick = function (e) {
-    e.stopPropagation();
-    if (!activeKey || !tabs[activeKey] || !tabs[activeKey].text) return;
-    toggleCardBm({
-      id: bmKeyOf(activeKey), ci: opts.ci, bidx: opts.bidx == null ? null : opts.bidx,
-      task: activeKey, srcLabel: opts.srcLabel || '', text: tabs[activeKey].text,
-    });
-    syncBm();
-    if (!document.getElementById('bms-panel').hidden) buildBmsList();
-  };
-
   card.__runTask = run;
   card.__showTask = show;
   card.__tabText = function (k) { return tabs[k] && tabs[k].text; };
@@ -1591,66 +1505,7 @@ function buildCard(opts) {
     ttsSpeak(text).catch(function () {});
   };
   if (opts.initial) run(opts.initial);
-  syncBm();
   return card;
-}
-
-// ── Bookmarked cards ─────────────────────────────────────────────────────────
-function getCardBms() { var d = getBookData(); return d.cardBms || []; }
-function findCardBm(id) {
-  var arr = getCardBms();
-  for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return i;
-  return -1;
-}
-function toggleCardBm(entry) {
-  var d = getBookData();
-  if (!d.cardBms) d.cardBms = [];
-  var idx = -1;
-  for (var i = 0; i < d.cardBms.length; i++) if (d.cardBms[i].id === entry.id) idx = i;
-  if (idx !== -1) d.cardBms.splice(idx, 1); else d.cardBms.push(entry);
-  saveBookData(d);
-}
-function removeCardBm(id) {
-  var d = getBookData();
-  if (!d.cardBms) return;
-  for (var i = 0; i < d.cardBms.length; i++) {
-    if (d.cardBms[i].id === id) { d.cardBms.splice(i, 1); break; }
-  }
-  saveBookData(d);
-}
-function buildBmsList() {
-  var list = document.getElementById('bms-list');
-  if (!list) return;
-  list.innerHTML = '';
-  var arr = book ? getCardBms() : [];
-  if (!arr.length) {
-    list.innerHTML = '<div class="fav-empty">No bookmarked cards yet.<br>Press 🔖 on any AI card to keep it.</div>';
-    return;
-  }
-  arr.forEach(function (it) {
-    var ch = book.chapters[it.ci];
-    var chTitle = (ch && ch.title) || ('Chapter ' + (it.ci + 1));
-    var div = document.createElement('div');
-    div.className = 'bm-item';
-    div.innerHTML = '<div class="bm-meta">' + escHtml(cardTask(it.task).title) + ' · ' + escHtml(chTitle) + '</div>'
-      + '<div class="bm-text">' + escHtml(it.text) + '</div>'
-      + '<button class="bm-del" title="Remove">✕</button>';
-    div.querySelector('.bm-del').onclick = function (e) {
-      e.stopPropagation(); removeCardBm(it.id); buildBmsList();
-    };
-    div.onclick = function () {
-      var jump = function () {
-        if (it.bidx == null) { document.getElementById('chapter-content').scrollTop = 0; return; }
-        // 'sum-until-here' cards store their index as 'u<bidx>'.
-        var bi = String(it.bidx).replace(/^u/, '');
-        var w = document.querySelector('#content-inner [data-bidx="' + bi + '"]');
-        if (w) scrollElToTop(w, true);
-      };
-      if (it.ci === chIdx) jump(); else { goChapter(it.ci); setTimeout(jump, 120); }
-      if (window.innerWidth <= 680) closeSidebar();
-    };
-    list.appendChild(div);
-  });
 }
 
 // Fast, fixed-duration scroll — native 'smooth' behavior is sluggish and its
@@ -2066,63 +1921,10 @@ function attachNote(wrap, ci, bidx, noteBtn) {
   };
 }
 
-// ── Para highlights (whole paragraph) ────────────────────────────────────────
-function toggleParaHighlight(ci, bidx, wrap) {
-  var d = getBookData();
-  if (!d.paraHl) d.paraHl = {};
-  if (!d.paraHl[ci]) d.paraHl[ci] = [];
-  var arr = d.paraHl[ci];
-  var idx = arr.indexOf(bidx);
-  if (idx !== -1) {
-    arr.splice(idx, 1);
-    wrap.classList.remove('para-hl');
-    if (d.paraHlText && d.paraHlText[ci]) delete d.paraHlText[ci][bidx];
-  } else {
-    arr.push(bidx);
-    wrap.classList.add('para-hl');
-    var p = wrap.querySelector('p, blockquote');
-    if (p) {
-      if (!d.paraHlText) d.paraHlText = {};
-      if (!d.paraHlText[ci]) d.paraHlText[ci] = {};
-      d.paraHlText[ci][bidx] = p.textContent.trim().slice(0, 300);
-    }
-  }
-  saveBookData(d);
-}
-
-function applyParaHighlights(inner, ci) {
-  var d = getBookData();
-  var arr = (d.paraHl || {})[ci] || [];
-  arr.forEach(function (bidx) {
-    var w = inner.querySelector('[data-bidx="' + bidx + '"]');
-    if (w) w.classList.add('para-hl');
-  });
-}
-
-// ── Paragraph context menu (long-press / right-click) ────────────────────────
-// Long-pressing a paragraph offers only the favorite toggle; multi-paragraph
-// TTS moved to a long-press on the ▼ nav button (see showTtsCountMenu).
+// ── Paragraph context menu (shared popup, used by the TTS-count menu) ────────
 function hideParaCtxMenu() {
   var m = document.getElementById('para-ctx-menu');
   if (m) m.style.display = 'none';
-}
-
-function showParaCtxMenu(x, y, wrap, ci, bidx) {
-  var m = document.getElementById('para-ctx-menu');
-  m.innerHTML = '';
-
-  var favBtn = document.createElement('button');
-  favBtn.textContent = wrap.classList.contains('para-hl') ? '★ Remove favorite' : '☆ Add favorite';
-  favBtn.onclick = function (e) {
-    e.stopPropagation();
-    toggleParaHighlight(ci, bidx, wrap);
-    hideParaCtxMenu();
-  };
-  m.appendChild(favBtn);
-
-  m.style.display = 'flex';
-  m.style.left = Math.min(x, window.innerWidth - 190) + 'px';
-  m.style.top = Math.min(y, window.innerHeight - 250) + 'px';
 }
 
 // Multi-paragraph TTS lives on a long-press (or right-click) of the ▼ button,
@@ -2343,34 +2145,15 @@ function goChapter(i, skipScrollReset) {
         wrap.dataset.pnum = currentPnum;
 
         // ── Click / tap → TTS ──────────────────────────────────────────────
+        // Track where the pointer went down so a drag (text selection or a
+        // scroll flick) does not read as a tap and start TTS.
         var pStart = { x: 0, y: 0 };
-        var lpTimer = null;
-        var longPressed = false;
 
         (function (capturedBlk, capturedWrap, capturedBidx) {
           capturedWrap.addEventListener('pointerdown', function (e) {
             pStart = { x: e.clientX, y: e.clientY };
-            longPressed = false;
-            if (e.pointerType === 'touch') {
-              lpTimer = setTimeout(function () {
-                longPressed = true;
-                showParaCtxMenu(pStart.x, pStart.y, capturedWrap, i, capturedBidx);
-                if (navigator.vibrate) navigator.vibrate(40);
-              }, 600);
-            }
-          });
-          capturedWrap.addEventListener('pointermove', function (e) {
-            if (Math.abs(e.clientX - pStart.x) > 8 || Math.abs(e.clientY - pStart.y) > 8) clearTimeout(lpTimer);
-          });
-          capturedWrap.addEventListener('pointercancel', function () { clearTimeout(lpTimer); });
-          capturedWrap.addEventListener('contextmenu', function (e) {
-            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn') || e.target.closest('.para-ai-bar')) return;
-            e.preventDefault();
-            showParaCtxMenu(e.clientX, e.clientY, capturedWrap, i, capturedBidx);
           });
           capturedWrap.addEventListener('pointerup', function (e) {
-            clearTimeout(lpTimer);
-            if (longPressed) return;
             if (Math.abs(e.clientX - pStart.x) > 5 || Math.abs(e.clientY - pStart.y) > 5) return;
             if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn') || e.target.closest('.para-ai-bar')) return;
             var sel = window.getSelection();
@@ -2610,7 +2393,6 @@ function goChapter(i, skipScrollReset) {
   funBtn.style.display = substantialCount >= 2 ? '' : 'none';
 
   applyHighlights(inner, i);
-  applyParaHighlights(inner, i);
   applyRead(inner, i);
   if (!skipScrollReset) document.getElementById('chapter-content').scrollTop = 0;
   buildNav();
@@ -2641,52 +2423,6 @@ function buildNav() {
     nxt.onclick = function () { goChapter(chIdx + 1); };
     nav.appendChild(nxt);
   } else { nav.appendChild(document.createElement('span')); }
-}
-
-// ── Favorites list ────────────────────────────────────────────────────────────
-function escHtml(s) {
-  return String(s).replace(/[&<>"]/g, function (c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c;
-  });
-}
-
-function buildFavsList() {
-  var list = document.getElementById('favs-list');
-  if (!list) return;
-  list.innerHTML = '';
-  if (!book) return;
-  var d = getBookData();
-  var paraHl = d.paraHl || {};
-  var paraHlText = d.paraHlText || {};
-  var items = [];
-  Object.keys(paraHl).forEach(function (ciStr) {
-    var ci = parseInt(ciStr, 10);
-    var bidxArr = paraHl[ciStr] || [];
-    bidxArr.forEach(function (bidx) {
-      items.push({ ci: ci, bidx: bidx, text: (paraHlText[ciStr] || {})[bidx] || '' });
-    });
-  });
-  if (!items.length) {
-    list.innerHTML = '<div class="fav-empty">No favorites yet.<br>Long-press any paragraph to mark it.</div>';
-    return;
-  }
-  items.forEach(function (it) {
-    var ch = book.chapters[it.ci];
-    var chTitle = (ch && ch.title) || ('Chapter ' + (it.ci + 1));
-    var div = document.createElement('div');
-    div.className = 'fav-item';
-    div.innerHTML = '<div class="fav-ch">' + escHtml(chTitle) + '</div>'
-      + (it.text ? '<div class="fav-text">' + escHtml(it.text) + '</div>' : '');
-    div.onclick = function () {
-      goChapter(it.ci);
-      if (window.innerWidth <= 680) closeSidebar();
-      setTimeout(function () {
-        var w = document.querySelector('#content-inner [data-bidx="' + it.bidx + '"]');
-        if (w) scrollElToTop(w, true);
-      }, 120);
-    };
-    list.appendChild(div);
-  });
 }
 
 // ── Para-nav ──────────────────────────────────────────────────────────────────
@@ -3401,22 +3137,6 @@ document.addEventListener('DOMContentLoaded', function () {
     paraNavGo(1);
   };
   dnBtn.title = 'Next paragraph — hold for multi-paragraph TTS';
-
-  // ── Sidebar tabs ──
-  var SIDEBAR_TABS = [
-    { tab: 'tab-toc',  panel: 'toc-list',    build: null },
-    { tab: 'tab-favs', panel: 'favs-panel',  build: buildFavsList },
-    { tab: 'tab-bms',  panel: 'bms-panel',   build: buildBmsList },
-  ];
-  SIDEBAR_TABS.forEach(function (t) {
-    document.getElementById(t.tab).onclick = function () {
-      SIDEBAR_TABS.forEach(function (o) {
-        document.getElementById(o.tab).classList.toggle('active', o === t);
-        document.getElementById(o.panel).hidden = (o !== t);
-      });
-      if (t.build) t.build();
-    };
-  });
 
   // ── Global keyboard shortcuts ─────────────────────────────────────────────
   document.addEventListener('keydown', function (e) {
