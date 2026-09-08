@@ -2283,18 +2283,20 @@ function goChapter(i, skipScrollReset) {
         untilBtn2.className = 'ai-until-btn';
         untilBtn2.textContent = '|->sum.';
         untilBtn2.title = 'Summarize from the chapter start until here';
-        (function (capturedBidx, w) {
+        (function (capturedPnum, w) {
           function textUntilHere() {
             var picked = [];
             var all = proseWraps();
             for (var wi = 0; wi < all.length; wi++) {
               picked.push(all[wi]);
-              if (parseInt(all[wi].dataset.bidx, 10) === capturedBidx) break;
+              if (parseInt(all[wi].dataset.pnum, 10) === capturedPnum) break;
             }
             var chTitle = (book && book.chapters[chIdx] && book.chapters[chIdx].title) || 'this chapter';
-            return 'The following is an excerpt from the chapter titled "' + chTitle +
-              '", covering only what has been read so far.\n\n' +
-              '--- BEGIN EXCERPT ---\n' + numberedText(picked).slice(0, 10000) + '\n--- END EXCERPT ---';
+            return 'The following is a PARTIAL excerpt from the chapter titled "' + chTitle +
+              '", running from the start of the chapter up to and including paragraph #' + capturedPnum +
+              '. This is only the portion read so far, not the whole chapter; the chapter continues past ' +
+              'the end of this excerpt. Cover only what is inside the excerpt.\n\n' +
+              '--- BEGIN EXCERPT ---\n' + numberedText(picked) + '\n--- END EXCERPT ---';
           }
           untilBtn2.onclick = function (e) {
             e.stopPropagation();
@@ -2302,7 +2304,7 @@ function goChapter(i, skipScrollReset) {
             if (existing) { existing.remove(); return; }
             var c = buildCard({
               getText: textUntilHere,
-              ci: i, bidx: 'u' + capturedBidx, srcLabel: 'read so far',
+              ci: i, bidx: 'u' + capturedPnum, srcLabel: 'read so far',
               buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'esl', 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
@@ -2311,24 +2313,27 @@ function goChapter(i, skipScrollReset) {
             if (aiBarEl2 && aiBarEl2.nextSibling) w.insertBefore(c, aiBarEl2.nextSibling);
             else w.insertBefore(c, w.firstChild);
           };
-        })(currentBidx, wrap);
+        })(currentPnum, wrap);
 
         var fromBtn2 = document.createElement('button');
         fromBtn2.className = 'ai-until-btn';
         fromBtn2.textContent = 'sum.->|';
         fromBtn2.title = 'Summarize from here to the chapter end';
-        (function (capturedBidx2, w2) {
+        (function (capturedPnum2, w2) {
           function textFromHere() {
             var picked = [];
             var collecting = false;
             proseWraps().forEach(function (aw) {
-              if (parseInt(aw.dataset.bidx, 10) === capturedBidx2) collecting = true;
+              if (parseInt(aw.dataset.pnum, 10) === capturedPnum2) collecting = true;
               if (collecting) picked.push(aw);
             });
             var chTitle = (book && book.chapters[chIdx] && book.chapters[chIdx].title) || 'this chapter';
-            return 'The following is an excerpt from the chapter titled "' + chTitle +
-              '", covering from the current position to the end of the chapter.\n\n' +
-              '--- BEGIN EXCERPT ---\n' + numberedText(picked).slice(0, 10000) + '\n--- END EXCERPT ---';
+            return 'The following is a PARTIAL excerpt from the chapter titled "' + chTitle +
+              '", running from paragraph #' + capturedPnum2 + ' to the end of the chapter. ' +
+              'This is not the whole chapter: everything before paragraph #' + capturedPnum2 +
+              ' has been deliberately omitted. Cover only what is inside the excerpt, and do not ' +
+              'recap earlier events that are not present here.\n\n' +
+              '--- BEGIN EXCERPT ---\n' + numberedText(picked) + '\n--- END EXCERPT ---';
           }
           fromBtn2.onclick = function (e) {
             e.stopPropagation();
@@ -2336,7 +2341,7 @@ function goChapter(i, skipScrollReset) {
             if (existing) { existing.remove(); return; }
             var c = buildCard({
               getText: textFromHere,
-              ci: i, bidx: 'f' + capturedBidx2, srcLabel: 'from here to end',
+              ci: i, bidx: 'f' + capturedPnum2, srcLabel: 'from here to end',
               buttons: ['sum', 'sho', 'lon', 'eli', 'tra', /* 'bul', */ 'esl', 'exa', 'nov'],
               initial: 'sum', inline: true, cites: true,
             });
@@ -2345,7 +2350,7 @@ function goChapter(i, skipScrollReset) {
             if (aiBarEl3 && aiBarEl3.nextSibling) w2.insertBefore(c, aiBarEl3.nextSibling);
             else w2.insertBefore(c, w2.firstChild);
           };
-        })(currentBidx, wrap);
+        })(currentPnum, wrap);
 
         if (isSubstantial) aiBar.appendChild(sumBtn2);
         if (isSubstantial) aiBar.appendChild(eslBtn2);
