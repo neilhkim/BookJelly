@@ -1332,7 +1332,7 @@ function buildCard(opts) {
     foldBtn.textContent = folded ? '▸' : '▾';
     foldBtn.title = folded ? 'Unfold this card' : 'Fold this card';
   };
-  head.appendChild(tabsEl); head.appendChild(foldBtn);
+  head.appendChild(foldBtn); head.appendChild(tabsEl);
 
   var bodyEl = document.createElement('div'); bodyEl.className = 'card-body';
   var actionsEl = document.createElement('div'); actionsEl.className = 'card-actions';
@@ -1405,13 +1405,28 @@ function buildCard(opts) {
     }
   }
 
+  // Scroll the card's head back into view. The task buttons sit at the bottom
+  // of the card, so on a long result pressing one leaves the top — and the
+  // text that just changed — above the viewport.
+  function focusCardTop() {
+    if (!card.isConnected) return;
+    var cc = document.getElementById('chapter-content');
+    if (!cc) return;
+    var delta = card.getBoundingClientRect().top - cc.getBoundingClientRect().top;
+    // Already comfortably in view: don't yank the page around.
+    if (delta >= 0 && delta < cc.clientHeight * 0.5) return;
+    scrollElToTop(card, true);
+  }
+
   function show(k) {
+    var changed = activeKey !== k;
     activeKey = k;
     Object.keys(tabs).forEach(function (t) { tabs[t].btn.classList.toggle('active', t === k); });
     Object.keys(actionBtns).forEach(function (t) { actionBtns[t].classList.toggle('cur', t === k); });
     bodyEl.textContent = tabs[k].text || tabs[k].pending || '';
     renderRefs(tabs[k].text);
     renderClip(k);
+    if (changed) focusCardTop();
   }
 
   function ensureTab(k) {
@@ -1523,7 +1538,7 @@ function buildCard(opts) {
     b.onclick = function () {
       if (!tabs[k]) run(k);
       else if (activeKey !== k) show(k);
-      else run(k);
+      else { run(k); focusCardTop(); }
     };
     actionBtns[k] = b;
     actionsEl.appendChild(b);
