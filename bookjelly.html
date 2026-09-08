@@ -230,6 +230,9 @@ select, input[type=text], input[type=password] {
 .para-ai-bar .ai-sum-btn:hover:not(:disabled) {
   background: var(--read); color: var(--bg); border-color: var(--read);
 }
+/* Narrower than smrz/esl: a way in to the rest, not a peer of the two
+   one-tap tasks, so it should not claim the same width. */
+.para-ai-bar .ai-oth-btn { padding-left: 7px; padding-right: 7px; }
 .para-ai-bar .ai-until-btn {
   font-size: 11px; padding: 2px 8px; border-radius: 5px; color: var(--dim);
 }
@@ -1226,13 +1229,13 @@ var CARD_TASKS = [
   { k: 'sho', label: 'sho', title: 'Shorter',          prompt: 'Summarize in 30-50 words. Plain prose, no preamble.' },
   { k: 'lon', label: 'lon', title: 'Longer',           prompt: 'Summarize in 200-250 words. Plain prose, no preamble.' },
   { k: 'eli', label: 'eli', title: 'ELI5',             prompt: "Explain like I'm 5 years old in 60-100 words. Simple language, no preamble." },
-  { k: 'tra', label: 'tra', title: 'Translate EN↔KR',  prompt: 'If the text is in English translate it to Korean (80-120 words). If it is in Korean translate it to English (80-120 words). Plain prose, no preamble.' },
+  { k: 'tra', label: 'tra', title: 'Translate EN↔KR',  prompt: 'If the text is in English translate it to Korean. If it is in Korean translate it to English. Translate the whole text faithfully, matching the length of the original rather than condensing it. Plain prose, no preamble.' },
   { k: 'bul', label: 'bul', title: 'Bullets',          prompt: 'Summarize as 4-6 bullet points. Each bullet is one sentence. No preamble.' },
   { k: 'exa', label: 'exa', title: 'Key example',      prompt: 'Pick the single most important concrete example, illustration, case or anecdote in the text and lay it out in detail (100-180 words): what it is, the specifics, and the point it makes. Only if several examples are genuinely essential, cover up to three, each as its own short paragraph starting with a bolded-free short label and a colon. Do not summarize the whole text, and no preamble. If the text contains no example, say so in one sentence.' },
   // ESL helper: picks out the hard vocabulary rather than restating the passage,
   // so it stays useful next to the summary tasks instead of duplicating them.
   { k: 'esl', label: 'esl', title: 'Hard words', noCite: true, prompt: 'You are helping an ESL (English as a second language) reader. Pick the 4-8 hardest words, phrasal verbs, idioms, or figurative expressions in the text — the ones a non-native speaker would most likely stumble on. Skip anything a basic learner already knows. List each on its own line as: the word or expression, an em dash, a plain-English meaning AS USED HERE (not a dictionary dump), and where helpful a short natural example sentence. If the text has no difficult vocabulary, say so in one sentence. No preamble, no citations or paragraph numbers.' },
-  { k: 'exp', label: 'exp', title: 'Explain',        prompt: 'Explain this passage clearly in 80-140 words: what it says and why it matters. Plain prose, no preamble.' },
+  { k: 'int', label: 'int', title: 'Interpret',      prompt: 'Interpret this passage in 80-140 words: what it is really getting at beneath the surface — the implication, significance, or underlying point — rather than restating what it plainly says. Plain prose, no preamble.' },
   { k: 'par', label: 'par', title: 'Paraphrase', noCite: true, prompt: 'Paraphrase this passage sentence by sentence, in the exact same order, using simpler and easier language (shorter words, shorter sentences) while keeping the full meaning of every sentence. Do not summarize, skip, merge, or reorder any sentence. Plain prose, no preamble, no paragraph numbers or citations of any kind.' },
   // noCite: a witty retelling reads badly peppered with (#N) citations, so this
   // task gets un-numbered source text and no reference chips.
@@ -1246,7 +1249,7 @@ function cardTask(k) {
 // Same button set everywhere a card appears — chapter summary, paragraph
 // card, "until/from here" cards — so the only difference is which task
 // (sum vs. fun) a card is opened with.
-var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'esl', 'exa', 'exp', 'par', 'nov'];
+var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'esl', 'exa', 'int', 'par', 'nov'];
 
 // Paragraph numbers shown to the user are 1-based positions among the prose
 // paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
@@ -2356,7 +2359,7 @@ function goChapter(i, skipScrollReset) {
 
         var sumBtn2 = document.createElement('button');
         sumBtn2.className = 'ai-sum-btn';
-        sumBtn2.textContent = '✦ smrz';
+        sumBtn2.textContent = 'smrz';
         sumBtn2.title = 'Summarize this paragraph';
         (function (b2, w, capturedBidx) {
           sumBtn2.onclick = function (e) {
@@ -2381,7 +2384,7 @@ function goChapter(i, skipScrollReset) {
         // mid-paragraph, so it sits alongside smrz rather than behind it.
         var eslBtn2 = document.createElement('button');
         eslBtn2.className = 'ai-sum-btn';
-        eslBtn2.textContent = '📖 esl';
+        eslBtn2.textContent = 'esl';
         eslBtn2.title = 'Hard words in this paragraph';
         (function (b2, w, capturedBidx) {
           eslBtn2.onclick = function (e) {
@@ -2395,6 +2398,30 @@ function goChapter(i, skipScrollReset) {
               initial: 'esl', inline: true,
             });
             c.classList.add('card-esl');
+            var aiBarEl = w.querySelector('.para-ai-bar');
+            if (aiBarEl && aiBarEl.nextSibling) w.insertBefore(c, aiBarEl.nextSibling);
+            else w.insertBefore(c, w.firstChild);
+          };
+        })(blk, wrap, currentBidx);
+
+        // Everything else: opens the card with no task run, so the reader
+        // picks from the full set rather than paying for a summary first.
+        var othBtn2 = document.createElement('button');
+        othBtn2.className = 'ai-sum-btn ai-oth-btn';
+        othBtn2.textContent = 'oth';
+        othBtn2.title = 'Other tasks for this paragraph';
+        (function (b2, w, capturedBidx) {
+          othBtn2.onclick = function (e) {
+            e.stopPropagation();
+            var existing = w.querySelector('.card-oth');
+            if (existing) { existing.remove(); return; }
+            var c = buildCard({
+              getText: function () { return b2.textContent; },
+              ci: i, bidx: 'o' + capturedBidx, srcLabel: 'paragraph',
+              buttons: CARD_BUTTONS,
+              inline: true,
+            });
+            c.classList.add('card-oth');
             var aiBarEl = w.querySelector('.para-ai-bar');
             if (aiBarEl && aiBarEl.nextSibling) w.insertBefore(c, aiBarEl.nextSibling);
             else w.insertBefore(c, w.firstChild);
@@ -2476,6 +2503,7 @@ function goChapter(i, skipScrollReset) {
 
         if (isSubstantial) aiBar.appendChild(sumBtn2);
         if (isSubstantial) aiBar.appendChild(eslBtn2);
+        if (isSubstantial) aiBar.appendChild(othBtn2);
         aiBar.appendChild(untilBtn2);
         aiBar.appendChild(fromBtn2);
         // Prepend the AI bar so it sits above the paragraph text.
