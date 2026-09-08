@@ -250,6 +250,13 @@ select, input[type=text], input[type=password] {
 }
 .para-wrap.para-focused .para-num,
 .para-wrap.speaking .para-num { color: var(--accent); border-color: var(--accent-dim); }
+/* The badge is the favorite toggle: clicking #N stars the paragraph. */
+.para-num { cursor: pointer; }
+.para-num:hover { color: var(--fav); border-color: var(--fav); }
+.para-wrap.para-hl .para-num {
+  color: var(--fav); border-color: var(--fav);
+  background: color-mix(in srgb, var(--fav) 18%, var(--bg2));
+}
 /* Standalone badge for wraps with no AI bar (headings) */
 .para-num-solo { display: inline-block; margin-bottom: 3px; }
 .para-wrap.para-target {
@@ -318,6 +325,12 @@ select, input[type=text], input[type=password] {
   opacity: 1; color: #fff; border-color: var(--read);
   background: var(--read);
 }
+.para-wrap.para-hl {
+  border-left: 3px solid var(--fav); padding-left: 8px;
+  background: color-mix(in srgb, var(--fav) 10%, transparent);
+  border-radius: 0 5px 5px 0;
+}
+.para-wrap.para-hl.speaking { border-left-color: var(--tts); }
 .para-wrap.para-focused {
   border-left: 4px solid var(--accent); padding-left: 8px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -475,6 +488,35 @@ body.ai-text-normal .ai-result { font-size: inherit; }
 }
 .card-actions button.cur { background: var(--accent-dim); color: var(--text); }
 
+/* ── Sidebar tabs ── */
+#sidebar-tabs {
+  display: flex; gap: 0; flex: 0 0 auto; border-bottom: 1px solid var(--line);
+}
+.sidebar-tab {
+  flex: 1; font-size: 12px; padding: 8px 6px; border-radius: 0; border: none;
+  border-bottom: 2px solid transparent; color: var(--dim); background: none;
+  cursor: pointer; white-space: nowrap;
+}
+.sidebar-tab:hover:not(:disabled) { background: var(--card); border-color: transparent; }
+.sidebar-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+#sidebar.collapsed #sidebar-tabs { display: none; }
+#favs-panel { flex: 1; overflow-y: auto; padding: 0 0 12px; }
+#favs-panel[hidden] { display: none; }
+.fav-item {
+  padding: 9px 12px; border-bottom: 1px solid var(--line);
+  font-size: 13px; cursor: pointer; line-height: 1.5;
+}
+.fav-item:hover { background: var(--card); }
+.fav-item .fav-ch {
+  font-size: 10.5px; color: var(--faint); margin-bottom: 3px;
+  text-transform: uppercase; letter-spacing: .05em;
+}
+.fav-item .fav-text {
+  color: var(--dim); display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.fav-empty { padding: 18px 14px; color: var(--faint); font-size: 12.5px; font-style: italic; }
+
 /* ── Floating para-nav ── */
 #para-nav {
   /* Anchored well above centre: the ▼ arrow lands roughly where the
@@ -626,8 +668,15 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 
   <div id="body">
     <div id="sidebar">
+      <div id="sidebar-tabs">
+        <button class="sidebar-tab active" id="tab-toc">Contents</button>
+        <button class="sidebar-tab" id="tab-favs">★ Favs</button>
+      </div>
       <button id="title-method-btn" style="display:none">⟳ Auto</button>
       <ul id="toc-list"></ul>
+      <div id="favs-panel" hidden>
+        <div id="favs-list"></div>
+      </div>
     </div>
     <div id="overlay"></div>
 
@@ -1921,6 +1970,41 @@ function attachNote(wrap, ci, bidx, noteBtn) {
   };
 }
 
+// ── Para highlights (whole paragraph) ────────────────────────────────────────
+// Toggled by clicking the #N badge on a paragraph.
+function toggleParaHighlight(ci, bidx, wrap) {
+  var d = getBookData();
+  if (!d.paraHl) d.paraHl = {};
+  if (!d.paraHl[ci]) d.paraHl[ci] = [];
+  var arr = d.paraHl[ci];
+  var idx = arr.indexOf(bidx);
+  if (idx !== -1) {
+    arr.splice(idx, 1);
+    wrap.classList.remove('para-hl');
+    if (d.paraHlText && d.paraHlText[ci]) delete d.paraHlText[ci][bidx];
+  } else {
+    arr.push(bidx);
+    wrap.classList.add('para-hl');
+    var p = wrap.querySelector('p, blockquote');
+    if (p) {
+      if (!d.paraHlText) d.paraHlText = {};
+      if (!d.paraHlText[ci]) d.paraHlText[ci] = {};
+      d.paraHlText[ci][bidx] = p.textContent.trim().slice(0, 300);
+    }
+  }
+  saveBookData(d);
+  if (!document.getElementById('favs-panel').hidden) buildFavsList();
+}
+
+function applyParaHighlights(inner, ci) {
+  var d = getBookData();
+  var arr = (d.paraHl || {})[ci] || [];
+  arr.forEach(function (bidx) {
+    var w = inner.querySelector('[data-bidx="' + bidx + '"]');
+    if (w) w.classList.add('para-hl');
+  });
+}
+
 // ── Paragraph context menu (shared popup, used by the TTS-count menu) ────────
 function hideParaCtxMenu() {
   var m = document.getElementById('para-ctx-menu');
@@ -2155,7 +2239,7 @@ function goChapter(i, skipScrollReset) {
           });
           capturedWrap.addEventListener('pointerup', function (e) {
             if (Math.abs(e.clientX - pStart.x) > 5 || Math.abs(e.clientY - pStart.y) > 5) return;
-            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn') || e.target.closest('.para-ai-bar')) return;
+            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn') || e.target.closest('.para-ai-bar') || e.target.closest('.para-num')) return;
             var sel = window.getSelection();
             if (sel && sel.toString().trim().length > 1) return;
 
@@ -2187,7 +2271,13 @@ function goChapter(i, skipScrollReset) {
         var numEl = document.createElement('span');
         numEl.className = 'para-num';
         numEl.textContent = '#' + currentPnum;
-        numEl.title = 'Paragraph ' + currentPnum;
+        numEl.title = 'Paragraph ' + currentPnum + ' — click to favorite';
+        (function (w, capturedBidx) {
+          numEl.onclick = function (e) {
+            e.stopPropagation();
+            toggleParaHighlight(i, capturedBidx, w);
+          };
+        })(wrap, currentBidx);
         aiBar.appendChild(numEl);
 
         var sumBtn2 = document.createElement('button');
@@ -2347,7 +2437,13 @@ function goChapter(i, skipScrollReset) {
           var soloNum = document.createElement('span');
           soloNum.className = 'para-num para-num-solo';
           soloNum.textContent = '#' + currentPnum;
-          soloNum.title = 'Paragraph ' + currentPnum;
+          soloNum.title = 'Paragraph ' + currentPnum + ' — click to favorite';
+          (function (w, capturedBidx) {
+            soloNum.onclick = function (e) {
+              e.stopPropagation();
+              toggleParaHighlight(i, capturedBidx, w);
+            };
+          })(wrap, currentBidx);
           wrap.insertBefore(soloNum, wrap.firstChild);
         }
 
@@ -2393,6 +2489,7 @@ function goChapter(i, skipScrollReset) {
   funBtn.style.display = substantialCount >= 2 ? '' : 'none';
 
   applyHighlights(inner, i);
+  applyParaHighlights(inner, i);
   applyRead(inner, i);
   if (!skipScrollReset) document.getElementById('chapter-content').scrollTop = 0;
   buildNav();
@@ -2423,6 +2520,52 @@ function buildNav() {
     nxt.onclick = function () { goChapter(chIdx + 1); };
     nav.appendChild(nxt);
   } else { nav.appendChild(document.createElement('span')); }
+}
+
+// ── Favorites list ────────────────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s).replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c;
+  });
+}
+
+function buildFavsList() {
+  var list = document.getElementById('favs-list');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!book) return;
+  var d = getBookData();
+  var paraHl = d.paraHl || {};
+  var paraHlText = d.paraHlText || {};
+  var items = [];
+  Object.keys(paraHl).forEach(function (ciStr) {
+    var ci = parseInt(ciStr, 10);
+    var bidxArr = paraHl[ciStr] || [];
+    bidxArr.forEach(function (bidx) {
+      items.push({ ci: ci, bidx: bidx, text: (paraHlText[ciStr] || {})[bidx] || '' });
+    });
+  });
+  if (!items.length) {
+    list.innerHTML = '<div class="fav-empty">No favorites yet.<br>Click the #N badge on any paragraph to mark it.</div>';
+    return;
+  }
+  items.forEach(function (it) {
+    var ch = book.chapters[it.ci];
+    var chTitle = (ch && ch.title) || ('Chapter ' + (it.ci + 1));
+    var div = document.createElement('div');
+    div.className = 'fav-item';
+    div.innerHTML = '<div class="fav-ch">' + escHtml(chTitle) + '</div>'
+      + (it.text ? '<div class="fav-text">' + escHtml(it.text) + '</div>' : '');
+    div.onclick = function () {
+      goChapter(it.ci);
+      if (window.innerWidth <= 680) closeSidebar();
+      setTimeout(function () {
+        var w = document.querySelector('#content-inner [data-bidx="' + it.bidx + '"]');
+        if (w) scrollElToTop(w, true);
+      }, 120);
+    };
+    list.appendChild(div);
+  });
 }
 
 // ── Para-nav ──────────────────────────────────────────────────────────────────
@@ -3137,6 +3280,21 @@ document.addEventListener('DOMContentLoaded', function () {
     paraNavGo(1);
   };
   dnBtn.title = 'Next paragraph — hold for multi-paragraph TTS';
+
+  // ── Sidebar tabs ──
+  var SIDEBAR_TABS = [
+    { tab: 'tab-toc',  panel: 'toc-list',   build: null },
+    { tab: 'tab-favs', panel: 'favs-panel', build: buildFavsList },
+  ];
+  SIDEBAR_TABS.forEach(function (t) {
+    document.getElementById(t.tab).onclick = function () {
+      SIDEBAR_TABS.forEach(function (o) {
+        document.getElementById(o.tab).classList.toggle('active', o === t);
+        document.getElementById(o.panel).hidden = (o !== t);
+      });
+      if (t.build) t.build();
+    };
+  });
 
   // ── Global keyboard shortcuts ─────────────────────────────────────────────
   document.addEventListener('keydown', function (e) {
