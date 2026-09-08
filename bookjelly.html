@@ -1276,6 +1276,59 @@ function sumLengthPrompt(src) {
     + ' words is not. Plain prose, no preamble.';
 }
 
+// "Shorter" and "Longer" are relative to the regular summary, not to absolute
+// word bands. Fixed bands broke at both ends: 200-250 words for "longer" can
+// exceed a short paragraph outright, and 30-50 words for "shorter" is no real
+// reduction on a long chapter. Both are now derived from sumCap so the three
+// summary lengths always sit in order: sho <= sum/2 < sum < 1.5*sum <= lon.
+function shoCap(w) {
+  // Half the regular summary. The floor that keeps this a sentence rather than
+  // a fragment is itself capped below sumCap, so on a very short passage
+  // "shorter" never ends up as long as the regular summary.
+  var half = Math.floor(sumCap(w) / 2);
+  return Math.max(1, Math.min(Math.max(8, half), sumCap(w) - 1));
+}
+function shoLengthPrompt(src) {
+  var w = srcWordCount(src);
+  var cap = shoCap(w);
+  var target = Math.max(6, Math.round(cap * 0.8));
+  return 'Summarize the text in at most ' + cap + ' words; aim for about ' + target + ' words. '
+    + 'This is a deliberately terse summary: state only the single main point and drop everything '
+    + 'else. Shorter than the target is fine; longer than ' + cap + ' words is not. '
+    + 'Plain prose, no preamble.';
+}
+// "Longer" is a floor, and it must not exceed the source — a "summary" longer
+// than the original is the failure this guards against. On a passage too short
+// for 150% of the summary to fit under the source, the window collapses and we
+// simply ask for a fuller version within whatever room is left.
+function lonMin(w) {
+  // 150% of the regular summary, but never past 80% of the source: a passage
+  // short enough that half again as much would approach the original gets a
+  // window squeezed under it instead.
+  var floor = Math.round(sumCap(w) * 1.5);
+  var roof = Math.round(w * 0.8);
+  return Math.max(sumCap(w) + 1, Math.min(floor, Math.max(sumCap(w) + 1, roof)));
+}
+function lonMax(w) {
+  // Room to breathe above the floor, never exceeding the source itself —
+  // a "longer summary" longer than the original is not a summary.
+  var lo = lonMin(w);
+  var roomy = Math.round(lo * 1.6);
+  // A handful of words in: every budget collapses to the source itself, and
+  // there is nothing to summarize anyway. Just never ask for more than exists.
+  if (w <= lo) return Math.max(1, w);
+  return Math.min(Math.max(lo + 1, roomy), w);
+}
+function lonLengthPrompt(src) {
+  var w = srcWordCount(src);
+  var lo = lonMin(w), hi = lonMax(w);
+  return 'Summarize the text in ' + lo + '-' + hi + ' words. The original is ' + w + ' words. '
+    + 'This is the expansive summary: at least ' + lo + ' words, so keep the supporting detail, '
+    + 'the reasoning and the key examples rather than only the headline point. Do not pad with '
+    + 'repetition or restatement to reach the length, and do not exceed ' + hi + ' words. '
+    + 'Plain prose, no preamble.';
+}
+
 // ── LLM card ─────────────────────────────────────────────────────────────────
 // One card per source (a chapter, or a paragraph). Every task the user runs
 // becomes its own tab inside the card, so earlier results stay reachable.
@@ -1287,8 +1340,8 @@ var CARD_TASKS = [
   // ceiling and a quarter the target, with a floor so very short paragraphs
   // still get a readable sentence rather than a fragment.
   { k: 'sum', label: 'sum', title: 'Summary',          prompt: function(src) { return sumLengthPrompt(src); }, maxWords: function(src) { return sumCap(srcWordCount(src)); } },
-  { k: 'sho', label: 'sho', title: 'Shorter',          prompt: 'Summarize in 30-50 words. Plain prose, no preamble.' },
-  { k: 'lon', label: 'lon', title: 'Longer',           prompt: 'Summarize in 200-250 words. Plain prose, no preamble.' },
+  { k: 'sho', label: 'sho', title: 'Shorter',          prompt: function(src) { return shoLengthPrompt(src); }, maxWords: function(src) { return shoCap(srcWordCount(src)); } },
+  { k: 'lon', label: 'lon', title: 'Longer',           prompt: function(src) { return lonLengthPrompt(src); }, maxWords: function(src) { return lonMax(srcWordCount(src)); }, minWords: function(src) { return lonMin(srcWordCount(src)); } },
   { k: 'eli', label: 'eli', title: 'ELI5',             prompt: "Explain like I'm 5 years old in 60-100 words. Simple language, no preamble." },
   { k: 'tra', label: 'tra', title: 'Translate EN↔KR',  prompt: 'If the text is in English translate it to Korean. If it is in Korean translate it to English. Translate the whole text faithfully, matching the length of the original rather than condensing it. Plain prose, no preamble.' },
   { k: 'bul', label: 'bul', title: 'Bullets',          prompt: 'Summarize as 4-6 bullet points. Each bullet is one sentence. No preamble.' },
@@ -1528,22 +1581,29 @@ function buildCard(opts) {
     // could echo back into its answer.
     if (opts.cites && t.noCite) src = src.replace(/^\[#\d+\]\s*/gm, '');
     // A prompt alone does not guarantee length — models overshoot word budgets
-    // routinely. For tasks that declare a maxWords, measure the result and, if
-    // it is over, retry once with the miss stated plainly. One retry only, so a
-    // stubborn model costs at most double rather than looping.
+    // routinely, and undershoot a requested minimum just as readily. For tasks
+    // that declare maxWords or minWords, measure the result and, if it misses,
+    // retry once with the miss stated plainly. One retry only, so a stubborn
+    // model costs at most double rather than looping.
     var srcForRun = src;
     function enforce(out) {
-      var lim = t.maxWords && t.maxWords(srcForRun);
-      if (!lim) return Promise.resolve(out);
-      if (srcWordCount(out) <= lim) return Promise.resolve(out);
-      return llmComplete(
-        sys + '\n\nYour previous attempt was ' + srcWordCount(out) + ' words, over the ' + lim +
-        '-word limit. Rewrite it in ' + lim + ' words or fewer. Cut detail until it fits.',
-        srcForRun
-      ).then(function (retry) {
-        // Keep whichever actually came in shorter; a failed retry is not a
-        // reason to show the reader something worse than the first attempt.
-        return srcWordCount(retry) < srcWordCount(out) ? retry : out;
+      var hi = t.maxWords && t.maxWords(srcForRun);
+      var lo = t.minWords && t.minWords(srcForRun);
+      var n = srcWordCount(out);
+      var over = hi && n > hi, under = lo && n < lo;
+      if (!over && !under) return Promise.resolve(out);
+      var note = over
+        ? 'Your previous attempt was ' + n + ' words, over the ' + hi +
+          '-word limit. Rewrite it in ' + hi + ' words or fewer. Cut detail until it fits.'
+        : 'Your previous attempt was only ' + n + ' words, under the ' + lo +
+          '-word minimum. Rewrite it at ' + lo + ' words or more, adding the supporting detail, ' +
+          'reasoning and examples you left out. Do not pad with repetition.';
+      return llmComplete(sys + '\n\n' + note, srcForRun).then(function (retry) {
+        // Keep whichever attempt actually lands closer to the requested window;
+        // a failed retry is not a reason to show the reader something worse.
+        var rn = srcWordCount(retry);
+        if (over) return rn < n ? retry : out;
+        return rn > n ? retry : out;
       }).catch(function () { return out; });
     }
     llmComplete(sys, src)
