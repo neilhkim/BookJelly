@@ -462,6 +462,11 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   border-color: transparent; opacity: .45;
 }
 .card-fold:hover { opacity: 1; background: none; }
+/* The fold button sits opposite the floating para-nav, so it never ends up
+   under the arrows. DOM order puts it left (nav on the right, the default);
+   when the nav moves left, order flips it to the right. */
+body.nav-left .card-head .card-fold { order: 2; }
+body.nav-left .card-head .card-tabs { order: 1; }
 /* Range label on a multi-paragraph s+t card — says which paragraphs it covers,
    so it is never read as a summary of the one paragraph it sits under. */
 .span-badge {
