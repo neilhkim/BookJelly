@@ -485,7 +485,7 @@ body.hide-notes .note-area { display: none !important; }
   font-size: 13px; color: var(--dim); line-height: 1.65;
   cursor: pointer; user-select: none; white-space: pre-wrap;
 }
-.card-body:hover { color: var(--text); }
+.llm-card.speakable .card-body:hover { color: var(--text); }
 body.ai-text-normal .card-body,
 body.ai-text-normal .ai-result { font-size: inherit; }
 .llm-card.tts-initiated .card-body { color: var(--accent); font-style: italic; }
@@ -1401,7 +1401,7 @@ function spawnContinuationCard(baseOpts, taskKey, fromPnum, cls) {
   // Chain: this card's own clip continues from *this* card, so labels and the
   // next slice stay anchored to the pass the reader is actually looking at.
   if (baseOpts.onContinue) {
-    opts.onContinue = function (k, next) { spawnContinuationCard(opts, k, next, cls); };
+    opts.onContinue = function (k, next) { return spawnContinuationCard(opts, k, next, cls); };
   }
   var card = buildCard(opts);
   if (cls) card.classList.add(cls);
@@ -1495,12 +1495,16 @@ function jumpToParaNum(n) {
 
 function buildCard(opts) {
   // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline, cites,
-  //         onContinue(taskKey, fromPnum) }
+  //         onContinue(taskKey, fromPnum), speakable }
+  // speakable: only s+t cards are meant to be read aloud. Every other card
+  // is text to read with the eyes, so its body is not a TTS toggle and never
+  // takes the spoken (accent + italic) styling.
   // onContinue: when set, a clipped card's "summarize the rest" hands the next
   // slice to the caller instead of appending in place, so the continuation can
   // become its own card under the last paragraph *it* covers.
   var card = document.createElement('div');
-  card.className = 'llm-card' + (opts.inline ? ' card-inline' : '');
+  card.className = 'llm-card' + (opts.inline ? ' card-inline' : '') +
+    (opts.speakable ? ' speakable' : '');
 
   var head = document.createElement('div'); head.className = 'card-head';
   var tabsEl = document.createElement('div'); tabsEl.className = 'card-tabs';
@@ -1524,6 +1528,7 @@ function buildCard(opts) {
   card.appendChild(refsEl); card.appendChild(actionsEl);
 
   var tabs = {};       // key -> { btn, text }
+  var contCards = {};  // task key -> the continuation card it already spawned
   var actionBtns = {}; // key -> button
   var activeKey = null;
   var ttsOn = false;
@@ -1583,8 +1588,14 @@ function buildCard(opts) {
       more.title = 'Run this task again starting at paragraph #' + c.nextPnum;
       more.onclick = function (e) {
         e.stopPropagation();
-        if (opts.onContinue) opts.onContinue(k, c.nextPnum);
-        else run(k, null, c.nextPnum);
+        if (!opts.onContinue) { run(k, null, c.nextPnum); return; }
+        // One continuation per clip: pressing again scrolls to the card that
+        // already exists rather than generating a duplicate of it.
+        if (contCards[k] && contCards[k].isConnected) {
+          scrollElToTop(contCards[k], true);
+          return;
+        }
+        contCards[k] = opts.onContinue(k, c.nextPnum) || null;
       };
       clipEl.appendChild(more);
     }
@@ -1633,6 +1644,9 @@ function buildCard(opts) {
     // holding the whole chapter across however many passes it took. A fresh
     // run (or a regenerate) starts clean.
     var prior = fromPnum != null ? tab.text : '';
+    // Re-running this task re-clips from scratch, so any continuation spawned
+    // by the previous result no longer belongs to it.
+    if (fromPnum == null) delete contCards[k];
     tab.pending = prior ? prior + '\n\nThinking…' : 'Thinking…';
     tab.clip = null;
     show(k);
@@ -1650,7 +1664,9 @@ function buildCard(opts) {
     var clip = clipNumbered(src, SRC_BUDGET);
     src = clip.text;
     var startPnum = fromPnum;
-    if (startPnum == null) { var m0 = src.match(/^\[#(\d+)\]/); startPnum = m0 ? parseInt(m0[1], 10) : null; }
+    // Not anchored: |->s and s->| prepend an excerpt preamble, so the first
+    // [#N] marker is not at position 0.
+    if (startPnum == null) { var m0 = src.match(/\[#(\d+)\]/); startPnum = m0 ? parseInt(m0[1], 10) : null; }
     var sys = typeof t.prompt === 'function' ? t.prompt(src) : t.prompt;
     if (opts.cites && !t.noCite) sys += CITE_RULE;
     // Tell the model its input is a slice, so it does not imply full coverage.
@@ -1736,9 +1752,12 @@ function buildCard(opts) {
     actionsEl.appendChild(b);
   });
 
-  // Click card text → TTS (toggle).
+  // Click card text → TTS (toggle). Only on s+t cards; elsewhere the body is
+  // plain reading text, so leave clicks alone and drop the pointer affordance.
+  if (!opts.speakable) bodyEl.style.cursor = 'default';
   bodyEl.onclick = function (e) {
     e.stopPropagation();
+    if (!opts.speakable) return;
     if (ttsOn) { stopAllTts(); return; }
     if (Date.now() - textShownAt < CLICK_GUARD_MS) return;
     var txt = activeKey && tabs[activeKey] && tabs[activeKey].text;
@@ -2601,15 +2620,21 @@ function goChapter(i, skipScrollReset) {
       getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
       buttons: CARD_BUTTONS,
-      initial: initial, cites: true,
+      cites: true,
     };
-    chOpts.onContinue = function (k, from) { spawnContinuationCard(chOpts, k, from); };
+    chOpts.onContinue = function (k, from) { return spawnContinuationCard(chOpts, k, from); };
     var card = buildCard(chOpts);
-    // End of the chapter, not under the heading: the card covers the whole
-    // chapter, so it belongs where the chapter finishes.
+    // End of the chapter, not under the heading: the card covers the chapter,
+    // so it belongs where its coverage finishes. If the source had to be
+    // clipped that is the last paragraph the pass actually reached, not the
+    // chapter end — placeCardAtCoverageEnd moves it there once the run lands.
     var allWraps = proseWraps();
     if (allWraps.length) appendCardToWrap(card, allWraps[allWraps.length - 1]);
     else sumBar.after(card);
+    var chSrc = chOpts.getText();
+    card.__runTask(initial, function () {
+      placeCardAtCoverageEnd(card, initial, chSrc);
+    });
   }
   sumBtn.onclick = function () { openChapterCard('sum'); };
   funBtn.onclick = function () { openChapterCard('fun'); };
@@ -2829,12 +2854,15 @@ function goChapter(i, skipScrollReset) {
               getText: textUntilHere,
               ci: i, bidx: 'u' + capturedPnum, srcLabel: 'read so far',
               buttons: CARD_BUTTONS,
-              initial: 'sum', inline: true, cites: true,
+              inline: true, cites: true,
             };
-            uOpts.onContinue = function (k, from) { spawnContinuationCard(uOpts, k, from, 'card-until'); };
+            uOpts.onContinue = function (k, from) { return spawnContinuationCard(uOpts, k, from, 'card-until'); };
+            uOpts.initial = null;
             var c = buildCard(uOpts);
             c.classList.add('card-until');
             appendCardToWrap(c, w);
+            var uSrc = uOpts.getText();
+            c.__runTask('sum', function () { placeCardAtCoverageEnd(c, 'sum', uSrc); });
           };
         })(currentPnum, wrap);
 
@@ -2868,12 +2896,15 @@ function goChapter(i, skipScrollReset) {
               getText: textFromHere,
               ci: i, bidx: 'f' + capturedPnum2, srcLabel: 'from here to end',
               buttons: CARD_BUTTONS,
-              initial: 'sum', inline: true, cites: true,
+              inline: true, cites: true,
             };
-            fOpts.onContinue = function (k, from) { spawnContinuationCard(fOpts, k, from, 'card-from'); };
+            fOpts.onContinue = function (k, from) { return spawnContinuationCard(fOpts, k, from, 'card-from'); };
+            fOpts.initial = null;
             var c = buildCard(fOpts);
             c.classList.add('card-from');
             appendCardToWrap(c, host2);
+            var fSrc = fOpts.getText();
+            c.__runTask('sum', function () { placeCardAtCoverageEnd(c, 'sum', fSrc); });
           };
         })(currentPnum, wrap);
 
@@ -3153,7 +3184,7 @@ function shoFocusedAndSpeak() {
       getText: function () { return block.textContent; },
       ci: chIdx, bidx: bidx, srcLabel: 'paragraph',
       buttons: CARD_BUTTONS,
-      inline: true,
+      inline: true, speakable: true,
     });
     card.classList.add('card-para');
     appendCardToWrap(card, wrap);
@@ -3200,9 +3231,9 @@ function shoSpanAndSpeak(n) {
       getText: function () { return numberedText(picked); },
       ci: chIdx, bidx: key, srcLabel: 'paragraphs #' + fromNum + '–#' + toNum,
       buttons: CARD_BUTTONS,
-      inline: true, cites: true,
+      inline: true, cites: true, speakable: true,
     };
-    spanOpts.onContinue = function (k, from) { spawnContinuationCard(spanOpts, k, from, 'card-span'); };
+    spanOpts.onContinue = function (k, from) { return spawnContinuationCard(spanOpts, k, from, 'card-span'); };
     card = buildCard(spanOpts);
     card.classList.add('card-span');
     card.dataset.span = key;
