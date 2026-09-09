@@ -687,10 +687,10 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
      what makes them findable without a fill solid enough to hide words.
      Width stays integral — a fractional border cannot land on a whole device
      pixel at DPR 1, so it antialiases into a fuzzy double edge on a circle.
-     Presence comes from the border COLOUR instead, which stays crisp: --dim
-     sits between the old near-invisible --line and full text weight, so the
-     ring is findable at a glance without demanding attention while reading. */
-  border: 1px solid var(--dim);
+     Presence comes from the border COLOUR instead, which stays crisp. Kept
+     deliberately faint: these sit on top of the text column all the time, so
+     the ring only has to mark where the button is, not announce it. */
+  border: 1px solid color-mix(in srgb, var(--text) 30%, transparent);
   box-shadow: var(--sh);
   display: flex; align-items: center; justify-content: center;
   touch-action: manipulation;
