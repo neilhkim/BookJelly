@@ -2521,29 +2521,26 @@ function applyParaHighlights(inner, ci) {
   });
 }
 
+// Controls layered on a card — its AI bar, action buttons, notes, generated
+// cards, highlights — own their own clicks. Neither the tap-to-read gesture nor
+// the long-press menu should fire when the pointer landed on one of those.
+function isTapExempt(t) {
+  return !!(t.closest('.para-actions') || t.closest('.note-area') || t.closest('.llm-card') ||
+            t.closest('mark') || t.closest('.read-check-btn') || t.closest('.para-ai-bar') ||
+            t.closest('.para-num'));
+}
+
 // ── Paragraph context menu (shared popup, used by the TTS-count menu) ────────
 function hideParaCtxMenu() {
   var m = document.getElementById('para-ctx-menu');
   if (m) m.style.display = 'none';
 }
 
-// Multi-paragraph TTS lives on a long-press (or right-click) of the ▼ button,
-// not on the paragraphs themselves — long-pressing text was too easy to trigger
-// by accident while scrolling.
-function showTtsCountMenu(x, y) {
-  var arr = proseWraps();
-  if (!arr.length) return;
-  var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
-  if (idx === -1) {
-    var vis = getVisibleWrap(arr);
-    idx = vis ? arr.indexOf(vis) : 0;
-  } else if ((cfg.paraNavMode || 'focus') === 'tts' && idx + 1 < arr.length) {
-    // In TTS mode the active card is the one already spoken, so start from the
-    // next one — matching what a plain tap on ▼ would read. In focus mode the
-    // active card hasn't been read yet, so start from it.
-    idx++;
-  }
-  var wrap = arr[idx] || arr[0];
+// Multi-paragraph TTS lives on a long-press (or right-click) of a card's own
+// text, so the chain always starts from the card under the finger rather than
+// from wherever the nav happened to be pointing.
+function showTtsCountMenu(x, y, wrap) {
+  if (!wrap) return;
 
   var m = document.getElementById('para-ctx-menu');
   m.innerHTML = '';
@@ -2561,10 +2558,9 @@ function showTtsCountMenu(x, y) {
     startParaChainTts(wrap, remaining);
   }
 
-  // No 1-paragraph entry: that's just a tap on the paragraph itself.
-  [2, 3, 4, 5, 10, 20].forEach(function (n) {
+  [1, 2, 3, 4, 5, 10].forEach(function (n) {
     var b = document.createElement('button');
-    b.textContent = 'TTS for ' + n + ' paragraphs';
+    b.textContent = 'TTS for ' + n + (n === 1 ? ' paragraph' : ' paragraphs');
     b.onclick = function (e) { e.stopPropagation(); startTts(n - 1); };
     m.appendChild(b);
   });
@@ -2766,14 +2762,49 @@ function goChapter(i, skipScrollReset) {
         // Track where the pointer went down so a drag (text selection or a
         // scroll flick) does not read as a tap and start TTS.
         var pStart = { x: 0, y: 0 };
+        // Long-press opens the TTS-count menu anchored on this card. It is
+        // armed on pointerdown and disarmed by anything meaning the reader was
+        // not holding still: movement, scrolling, or letting go early.
+        var pTimer = null, pLong = false;
 
         (function (capturedBlk, capturedWrap, capturedBidx) {
+          function cancelHold() { clearTimeout(pTimer); pTimer = null; }
+          // A scroll under the finger must not ripen into a long-press — that
+          // is what made an earlier attempt at this gesture fire by accident.
+          document.getElementById('chapter-content').addEventListener('scroll', cancelHold, { passive: true });
+
           capturedWrap.addEventListener('pointerdown', function (e) {
             pStart = { x: e.clientX, y: e.clientY };
+            pLong = false;
+            cancelHold();
+            if (isTapExempt(e.target)) return;
+            var hx = e.clientX, hy = e.clientY;
+            pTimer = setTimeout(function () {
+              pLong = true;
+              var sel = window.getSelection();
+              if (sel && sel.toString().trim().length > 1) return;
+              showTtsCountMenu(hx - 20, hy - 20, capturedWrap);
+              if (navigator.vibrate) navigator.vibrate(40);
+            }, 600);
+          });
+          capturedWrap.addEventListener('pointermove', function (e) {
+            if (Math.abs(e.clientX - pStart.x) > 8 || Math.abs(e.clientY - pStart.y) > 8) cancelHold();
+          });
+          capturedWrap.addEventListener('pointercancel', cancelHold);
+          capturedWrap.addEventListener('pointerleave', cancelHold);
+          capturedWrap.addEventListener('contextmenu', function (e) {
+            if (isTapExempt(e.target)) return;
+            e.preventDefault();
+            cancelHold();
+            pLong = true;
+            showTtsCountMenu(e.clientX - 20, e.clientY - 20, capturedWrap);
           });
           capturedWrap.addEventListener('pointerup', function (e) {
+            cancelHold();
+            // The hold already opened the menu; don't also read this card.
+            if (pLong) { pLong = false; return; }
             if (Math.abs(e.clientX - pStart.x) > 5 || Math.abs(e.clientY - pStart.y) > 5) return;
-            if (e.target.closest('.para-actions') || e.target.closest('.note-area') || e.target.closest('.llm-card') || e.target.closest('mark') || e.target.closest('.read-check-btn') || e.target.closest('.para-ai-bar') || e.target.closest('.para-num')) return;
+            if (isTapExempt(e.target)) return;
             var sel = window.getSelection();
             if (sel && sel.toString().trim().length > 1) return;
 
@@ -3802,40 +3833,11 @@ document.addEventListener('DOMContentLoaded', function () {
     goToWrap(arr[arr.length - 1], true);
   };
 
-  // ▼: tap = next paragraph, long-press / right-click = multi-paragraph TTS.
+  // ▼: next paragraph. Multi-paragraph TTS now lives on a long-press of the
+  // card text itself, so the chain starts from the card the reader is touching.
   var dnBtn = document.getElementById('para-dn-btn');
-  var dnStart = { x: 0, y: 0 };
-  var dnTimer = null;
-  var dnLong = false;
-  dnBtn.addEventListener('pointerdown', function (e) {
-    dnStart = { x: e.clientX, y: e.clientY };
-    dnLong = false;
-    clearTimeout(dnTimer);
-    dnTimer = setTimeout(function () {
-      dnLong = true;
-      var r = dnBtn.getBoundingClientRect();
-      showTtsCountMenu(r.left - 200, r.top);
-      if (navigator.vibrate) navigator.vibrate(40);
-    }, 600);
-  });
-  dnBtn.addEventListener('pointermove', function (e) {
-    if (Math.abs(e.clientX - dnStart.x) > 8 || Math.abs(e.clientY - dnStart.y) > 8) clearTimeout(dnTimer);
-  });
-  dnBtn.addEventListener('pointercancel', function () { clearTimeout(dnTimer); });
-  dnBtn.addEventListener('pointerleave', function () { clearTimeout(dnTimer); });
-  dnBtn.addEventListener('contextmenu', function (e) {
-    e.preventDefault();
-    clearTimeout(dnTimer);
-    dnLong = true;
-    var r = dnBtn.getBoundingClientRect();
-    showTtsCountMenu(r.left - 200, r.top);
-  });
-  dnBtn.addEventListener('pointerup', function () { clearTimeout(dnTimer); });
-  dnBtn.onclick = function () {
-    if (dnLong) { dnLong = false; return; }
-    paraNavGo(1);
-  };
-  dnBtn.title = 'Next paragraph — hold for multi-paragraph TTS';
+  dnBtn.onclick = function () { paraNavGo(1); };
+  dnBtn.title = 'Next paragraph';
 
   // ── Sidebar tabs ──
   var SIDEBAR_TABS = [
