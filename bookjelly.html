@@ -684,8 +684,12 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   width: 46px; height: 46px; padding: 0; border-radius: 50%;
   font-size: 20px; line-height: 1; background: var(--card);
   /* Full-strength outline at rest: these float over the text, so the ring is
-     what makes them findable without a fill solid enough to hide words. */
-  border: 1.5px solid var(--dim); box-shadow: var(--sh);
+     what makes them findable without a fill solid enough to hide words.
+     Width stays integral — a fractional border cannot land on a whole device
+     pixel at DPR 1, so it antialiases into a fuzzy double edge on a circle.
+     Presence comes from the border COLOUR instead, which stays crisp. */
+  border: 1px solid color-mix(in srgb, var(--text) 55%, transparent);
+  box-shadow: var(--sh);
   display: flex; align-items: center; justify-content: center;
   touch-action: manipulation;
   /* A long-press on ▼ starts multi-paragraph TTS; without this the browser
@@ -723,7 +727,6 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
    mid-read without opening the panel. */
 #para-nav #para-mode-btn {
   width: 36px; height: 30px; border-radius: 15px; font-size: 13px;
-  border-color: var(--dim);
   color: color-mix(in srgb, var(--text) 45%, transparent);
   background: color-mix(in srgb, var(--card) 45%, transparent);
 }
@@ -753,7 +756,6 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 /* End-of-card and go-to-card: the quieter pair. Glyph muted, outline full. */
 #para-nav #para-cardend-btn, #para-nav #para-goto-btn {
   width: 36px; height: 36px;
-  border-color: var(--dim);
   color: color-mix(in srgb, var(--text) 45%, transparent);
   background: color-mix(in srgb, var(--card) 45%, transparent);
   transition: background .15s, color .15s;
@@ -776,7 +778,6 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 /* Font size +/- buttons: quietest of the stack, but still fully outlined. */
 #para-nav #font-inc-btn, #para-nav #font-dec-btn {
   width: 36px; height: 30px; border-radius: 15px; font-size: 12px; font-weight: 600;
-  border-color: var(--dim);
   color: color-mix(in srgb, var(--text) 42%, transparent);
   background: color-mix(in srgb, var(--card) 45%, transparent);
   transition: background .15s, color .15s;
