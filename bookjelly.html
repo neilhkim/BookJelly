@@ -187,7 +187,45 @@ select, input[type=text], input[type=password] {
   flex: 1; overflow-y: auto; padding: 24px 28px 56px;
   -webkit-overflow-scrolling: touch;
 }
-#content-inner { max-width: 700px; margin: 0 auto; }
+#content-inner { max-width: 700px; margin: 0 auto; --cols: 1; }
+
+/* ── Multi-column card grid ──────────────────────────────────────
+   Wide screens left a lot of empty gutter with one 700px text column. Above the
+   thresholds below the paragraph cards flow into 2 or 3 columns, in reading
+   order across each row (1-2 / 3-4), every card in a row the same height so
+   rows line up. Anything that is not a card (chapter heading, summarize bar)
+   spans the full width and starts a fresh row.
+
+   Card width and row height are FIXED per layout, chosen off the viewport, so
+   opening or collapsing the TOC never reflows the grid — the block just
+   re-centers in whatever room is left. */
+@media (min-width: 1500px) {
+  #content-inner { --cols: 2; --card-w: 620px; --card-h: 460px; max-width: none; width: max-content; }
+}
+@media (min-width: 2160px) {
+  #content-inner { --cols: 3; }
+}
+body.multi-col #content-inner {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), var(--card-w));
+  grid-auto-rows: var(--card-h);
+  gap: 18px 22px;
+}
+/* Full-bleed rows: only .para-wrap cards take part in the column flow. */
+body.multi-col #content-inner > *:not(.para-wrap) {
+  grid-column: 1 / -1; grid-row: auto / auto; height: auto;
+}
+body.multi-col #content-inner > .para-wrap {
+  /* Cards sit side by side, so give each one its own edge instead of relying
+     on the single-column page background. Fixed box; overflowing text scrolls
+     inside the card rather than stretching the row. */
+  border: 1px solid var(--line); border-radius: 9px;
+  padding: 10px 12px 12px; background: var(--bg2);
+  overflow-y: auto;
+}
+body.multi-col #content-inner > .para-wrap.para-focused {
+  border-color: var(--accent-dim);
+}
 
 /* ── Ch nav ── */
 #ch-nav {
@@ -1813,6 +1851,19 @@ function scrollElToTop(el, smooth) {
   if (smooth) fastScrollTo(cc, top, 120); else cc.scrollTop = top;
 }
 
+// ── Column layout ─────────────────────────────────────────────────────────────
+// 1, 2 or 3 columns depending on how much room the window has. The CSS media
+// queries own the thresholds and the fixed card size; this only mirrors the
+// resulting column count onto the body so the grid rules can switch on.
+function updateColumnLayout() {
+  var inner = document.getElementById('content-inner');
+  if (!inner) return;
+  var cols = parseInt(getComputedStyle(inner).getPropertyValue('--cols'), 10) || 1;
+  document.body.classList.toggle('multi-col', cols > 1);
+  document.body.dataset.cols = cols;
+}
+window.addEventListener('resize', updateColumnLayout);
+
 // ── ZIP ───────────────────────────────────────────────────────────────────────
 async function unzip(buf) {
   var v = new DataView(buf);
@@ -2546,10 +2597,13 @@ function renderBook(b) {
   applyBookMeta();
   var biPanel = document.getElementById('book-info');
   if (biPanel) biPanel.hidden = true;
-  // Open sidebar on desktop when book loads (unless user had it closed)
-  if (!cfg.sidebarClosed && window.innerWidth > 680) {
+  // The TOC now stays collapsed by default: the reading area is what buys the
+  // extra card column, and the sidebar is one click away on ☰. Only reopen it
+  // for a reader who has explicitly opened it before.
+  if (cfg.sidebarClosed === false && window.innerWidth > 680) {
     document.getElementById('sidebar').classList.remove('collapsed');
   }
+  updateColumnLayout();
   b.chapters.forEach(function (ch, i) { ch.title = chapterTitle(ch, titleMethod, i); });
   var mBtn = document.getElementById('title-method-btn');
   mBtn.style.display = '';
@@ -2979,6 +3033,7 @@ function goChapter(i, skipScrollReset) {
   applyHighlights(inner, i);
   applyParaHighlights(inner, i);
   applyRead(inner, i);
+  updateColumnLayout();
   if (!skipScrollReset) document.getElementById('chapter-content').scrollTop = 0;
   buildNav();
   // The updateParaNav() at the top of goChapter ran against the *previous*
