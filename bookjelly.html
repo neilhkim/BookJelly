@@ -1357,7 +1357,7 @@ var CARD_TASKS = [
   // noCite: a witty retelling reads badly peppered with (#N) citations, so this
   // task gets un-numbered source text and no reference chips.
   { k: 'fun', label: 'fun', title: 'Fun',              noCite: true, prompt: 'Retell this in a witty, fun, and engaging way — add a spark of humor, a surprising angle, or a vivid analogy that makes it intriguing. Keep it concise (under 80 words). No preamble. Do not use paragraph numbers or citations of any kind.' },
-  { k: 'nov', label: 'nov', title: 'Novel',             prompt: 'Identify what in this passage is most likely to be new, surprising, or unfamiliar to an educated general reader — facts, terms, claims, or ideas they probably do not already know. Present 3-6 items as short bullets, each starting with the term or claim in bold-free plain text followed by a colon and a brief explanation. Skip anything commonly known. No preamble.' },
+  { k: 'nov', label: 'nov', title: 'Novel',             prompt: 'Identify what in this passage is most likely to be new, surprising, or unfamiliar to an educated general reader — facts, terms, claims, or ideas they probably do not already know. Present at most 3 items as short bullets, each starting with the term or claim in bold-free plain text followed by a colon and a brief explanation. Pick only the genuinely most novel ones: this is a strict ceiling, not a target, so give 1 or 2 when only that many stand out, and none at all if nothing here would be new to such a reader — say so in one sentence instead. Skip anything commonly known. No preamble.' },
 ];
 function cardTask(k) {
   for (var i = 0; i < CARD_TASKS.length; i++) if (CARD_TASKS[i].k === k) return CARD_TASKS[i];
