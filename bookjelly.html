@@ -2952,6 +2952,8 @@ function goChapter(i, skipScrollReset) {
             else w.insertBefore(c, w.firstChild);
           };
         })(blk, wrap, currentBidx);
+        bindAiSpanHold(sumBtn2, wrap, 'sum', 'card-para', 'cards', 'Summarize');
+        sumBtn2.title = 'Summarize this card — hold to span several';
 
         // ESL vocabulary help, one tap from the bar — the task most useful
         // mid-paragraph, so it sits alongside smrz rather than behind it.
@@ -2976,6 +2978,8 @@ function goChapter(i, skipScrollReset) {
             else w.insertBefore(c, w.firstChild);
           };
         })(blk, wrap, currentBidx);
+        bindAiSpanHold(eslBtn2, wrap, 'esl', 'card-esl', 'cards', 'Hard words in');
+        eslBtn2.title = 'Hard words in this card — hold to span several';
 
         // Everything else: opens the card with no task run, so the reader
         // picks from the full set rather than paying for a summary first.
@@ -3000,6 +3004,10 @@ function goChapter(i, skipScrollReset) {
             else w.insertBefore(c, w.firstChild);
           };
         })(blk, wrap, currentBidx);
+        // No task for 'oth': the span card opens with the full task list, the
+        // same way a tap on oth opens a single-card one.
+        bindAiSpanHold(othBtn2, wrap, null, 'card-oth', 'cards', 'Other tasks for');
+        othBtn2.title = 'Other tasks for this card — hold to span several';
 
         var untilBtn2 = document.createElement('button');
         untilBtn2.className = 'ai-until-btn';
@@ -3386,6 +3394,106 @@ function shoFocusedAndSpeak() {
 // leaves off, and it is its own card (never the per-paragraph .card-para) so a
 // range summary can't be mistaken for a summary of the single paragraph it
 // happens to sit under.
+// Run one of the AI-bar tasks over a run of N cards starting at a given card.
+// Same convention as the s+t span: one card carrying the whole run, placed at
+// the BOTTOM of the last card it covers, so the reading position ends where the
+// output's coverage ends and a range summary is never mistaken for a summary of
+// the single card it happens to sit under.
+function aiSpanFromWrap(startWrap, n, task, cls, label) {
+  var arr = proseWraps();
+  if (!arr.length) return;
+  var si = arr.indexOf(startWrap);
+  if (si === -1) return;
+  var ei = Math.min(si + n - 1, arr.length - 1);
+  var picked = arr.slice(si, ei + 1);
+  if (!picked.length) return;
+  var lastWrap = picked[picked.length - 1];
+  var fromNum = picked[0].dataset.pnum, toNum = lastWrap.dataset.pnum;
+
+  var key = cls + fromNum + '-' + toNum;
+  var card = lastWrap.querySelector('.card-span[data-span="' + key + '"]');
+  // Already built for this exact range: re-show it rather than stacking a
+  // duplicate. 'oth' has no task to re-show, so the existing card just stands.
+  if (card) { if (task) card.__showTask(task); return; }
+
+  var spanOpts = {
+    getText: function () { return numberedText(picked); },
+    ci: chIdx, bidx: key, srcLabel: label + ' #' + fromNum + '–#' + toNum,
+    buttons: CARD_BUTTONS,
+    inline: true, cites: true,
+  };
+  spanOpts.onContinue = function (k, from) { return spawnContinuationCard(spanOpts, k, from, 'card-span'); };
+  card = buildCard(spanOpts);
+  // Deliberately NOT tagged with the single-card task class: the tap handlers
+  // find-or-remove by that class, and a span card sitting at the bottom of its
+  // last covered card would be picked up as that card's own. data-span, which
+  // is namespaced by task above, is what identifies it.
+  card.classList.add('card-span');
+  card.dataset.span = key;
+  var badge = document.createElement('div');
+  badge.className = 'span-badge';
+  badge.textContent = '#' + fromNum + ' – #' + toNum + ' (' + picked.length + ' cards)';
+  card.insertBefore(badge, card.firstChild);
+  appendCardToWrap(card, lastWrap);
+
+  var src = spanOpts.getText();
+  if (task) card.__runTask(task, function () { placeCardAtCoverageEnd(card, task, src); });
+}
+
+// Shared long-press menu for the AI-bar buttons: pick how many cards the task
+// should cover. Counts match the s+t span menu.
+function showAiSpanMenu(x, y, startWrap, task, cls, label, verb) {
+  var m = document.getElementById('para-ctx-menu');
+  m.innerHTML = '';
+  [2, 3, 4, 5, 10].forEach(function (n) {
+    var b = document.createElement('button');
+    b.textContent = verb + ' ' + n + ' cards';
+    b.onclick = function (e) {
+      e.stopPropagation(); hideParaCtxMenu();
+      aiSpanFromWrap(startWrap, n, task, cls, label);
+    };
+    m.appendChild(b);
+  });
+  m.style.display = 'flex';
+  var w = 190, h = 215;
+  m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
+}
+
+// Attach "hold for a multi-card run" to an AI-bar button without disturbing its
+// plain tap, which stays a single-card action.
+function bindAiSpanHold(btn, startWrap, task, cls, label, verb) {
+  var st = { x: 0, y: 0 }, timer = null, long = false;
+  function cancel() { clearTimeout(timer); timer = null; }
+  btn.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
+    st = { x: e.clientX, y: e.clientY };
+    long = false;
+    cancel();
+    var hx = e.clientX, hy = e.clientY;
+    timer = setTimeout(function () {
+      long = true;
+      showAiSpanMenu(hx - 20, hy - 20, startWrap, task, cls, label, verb);
+      if (navigator.vibrate) navigator.vibrate(40);
+    }, 600);
+  });
+  btn.addEventListener('pointermove', function (e) {
+    if (Math.abs(e.clientX - st.x) > 8 || Math.abs(e.clientY - st.y) > 8) cancel();
+  });
+  btn.addEventListener('pointercancel', cancel);
+  btn.addEventListener('pointerleave', cancel);
+  btn.addEventListener('pointerup', cancel);
+  btn.addEventListener('contextmenu', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    cancel(); long = true;
+    showAiSpanMenu(e.clientX - 20, e.clientY - 20, startWrap, task, cls, label, verb);
+  });
+  // Swallow the click the long-press would otherwise also fire.
+  btn.addEventListener('click', function (e) {
+    if (long) { long = false; e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+}
+
 function shoSpanAndSpeak(n) {
   var arr = proseWraps();
   if (!arr.length) return;
