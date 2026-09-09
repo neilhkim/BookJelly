@@ -485,7 +485,7 @@ body.hide-notes .note-area { display: none !important; }
   font-size: 13px; color: var(--dim); line-height: 1.65;
   cursor: pointer; user-select: none; white-space: pre-wrap;
 }
-.llm-card.speakable .card-body:hover { color: var(--text); }
+.card-body:hover { color: var(--text); }
 body.ai-text-normal .card-body,
 body.ai-text-normal .ai-result { font-size: inherit; }
 .llm-card.tts-initiated .card-body { color: var(--accent); font-style: italic; }
@@ -1379,6 +1379,13 @@ function proseWraps() {
 function appendCardToWrap(card, wrap) {
   wrap.appendChild(card);
 }
+// Single-paragraph cards sit at the top instead, just under the AI bar, so the
+// note reads before the paragraph it is about.
+function prependCardToWrap(card, wrap) {
+  var bar = wrap.querySelector('.para-ai-bar');
+  if (bar && bar.nextSibling) wrap.insertBefore(card, bar.nextSibling);
+  else wrap.insertBefore(card, wrap.firstChild);
+}
 // A clipped range summary continues as a NEW card rather than growing the old
 // one: pass 2 gets its own card under the last paragraph pass 2 covers, the
 // same way pass 1 sits under the last paragraph pass 1 covered. Chains freely —
@@ -1495,16 +1502,15 @@ function jumpToParaNum(n) {
 
 function buildCard(opts) {
   // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline, cites,
-  //         onContinue(taskKey, fromPnum), speakable }
-  // speakable: only s+t cards are meant to be read aloud. Every other card
-  // is text to read with the eyes, so its body is not a TTS toggle and never
-  // takes the spoken (accent + italic) styling.
+  //         onContinue(taskKey, fromPnum) }
+  // Every card is click-to-speak; the accent + italic styling appears only
+  // while TTS is actually playing on that card. s+t additionally starts
+  // speaking on its own, via __speak at its call site.
   // onContinue: when set, a clipped card's "summarize the rest" hands the next
   // slice to the caller instead of appending in place, so the continuation can
   // become its own card under the last paragraph *it* covers.
   var card = document.createElement('div');
-  card.className = 'llm-card' + (opts.inline ? ' card-inline' : '') +
-    (opts.speakable ? ' speakable' : '');
+  card.className = 'llm-card' + (opts.inline ? ' card-inline' : '');
 
   var head = document.createElement('div'); head.className = 'card-head';
   var tabsEl = document.createElement('div'); tabsEl.className = 'card-tabs';
@@ -1752,12 +1758,10 @@ function buildCard(opts) {
     actionsEl.appendChild(b);
   });
 
-  // Click card text → TTS (toggle). Only on s+t cards; elsewhere the body is
-  // plain reading text, so leave clicks alone and drop the pointer affordance.
-  if (!opts.speakable) bodyEl.style.cursor = 'default';
+  // Click card text → TTS (toggle). Every card can be read aloud; the accent
+  // + italic styling only appears once TTS is actually playing on it.
   bodyEl.onclick = function (e) {
     e.stopPropagation();
-    if (!opts.speakable) return;
     if (ttsOn) { stopAllTts(); return; }
     if (Date.now() - textShownAt < CLICK_GUARD_MS) return;
     var txt = activeKey && tabs[activeKey] && tabs[activeKey].text;
@@ -3184,10 +3188,13 @@ function shoFocusedAndSpeak() {
       getText: function () { return block.textContent; },
       ci: chIdx, bidx: bidx, srcLabel: 'paragraph',
       buttons: CARD_BUTTONS,
-      inline: true, speakable: true,
+      inline: true,
     });
     card.classList.add('card-para');
-    appendCardToWrap(card, wrap);
+    // Single paragraph: the card belongs at the top, like every other
+    // per-paragraph card. Only a multi-paragraph run goes to the bottom of
+    // the last paragraph it covered (see shoSpanAndSpeak).
+    prependCardToWrap(card, wrap);
   }
   var existing = card.__tabText('sho');
   if (existing) { card.__showTask('sho'); card.__speak(existing); }
@@ -3231,7 +3238,7 @@ function shoSpanAndSpeak(n) {
       getText: function () { return numberedText(picked); },
       ci: chIdx, bidx: key, srcLabel: 'paragraphs #' + fromNum + '–#' + toNum,
       buttons: CARD_BUTTONS,
-      inline: true, cites: true, speakable: true,
+      inline: true, cites: true,
     };
     spanOpts.onContinue = function (k, from) { return spawnContinuationCard(spanOpts, k, from, 'card-span'); };
     card = buildCard(spanOpts);
