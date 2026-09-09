@@ -470,6 +470,43 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   border: none; border-top: 1px solid var(--line); margin: 3px 2px;
 }
 
+/* ── Go-to-card panel ── */
+#goto-panel {
+  position: fixed; z-index: 510; display: flex; flex-direction: column; gap: 9px;
+  background: var(--card); border: 1px solid var(--accent-dim);
+  border-radius: 10px; box-shadow: var(--sh); padding: 12px; width: 250px;
+}
+#goto-panel[hidden] { display: none; }
+#goto-panel .goto-row { display: flex; gap: 6px; align-items: center; }
+#goto-num {
+  flex: 1; min-width: 0; text-align: center;
+  font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums;
+  padding: 6px 4px; border-radius: 7px;
+  background: var(--bg2); border: 1px solid var(--line); color: var(--text);
+}
+#goto-num:focus { outline: none; border-color: var(--accent); }
+/* The spinners are far too small to hit on touch — the −/+ buttons replace them. */
+#goto-num::-webkit-outer-spin-button,
+#goto-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#goto-num { -moz-appearance: textfield; }
+#goto-minus, #goto-plus {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 8px;
+  font-size: 20px; line-height: 1;
+}
+#goto-slider { width: 100%; accent-color: var(--accent); margin: 0; }
+/* Live preview of the card the current number lands on, so the reader can aim
+   without committing to the jump. */
+#goto-preview {
+  font-size: 12px; line-height: 1.5; color: var(--dim);
+  height: 3em; overflow: hidden; padding: 0 2px;
+}
+#goto-preview.miss { color: var(--faint); font-style: italic; }
+#goto-panel .goto-jumps button { flex: 1; font-size: 12px; padding: 6px 4px; }
+#goto-panel .goto-jumps button:disabled { visibility: hidden; }
+#goto-panel .goto-go { justify-content: flex-end; }
+#goto-panel .goto-go button { font-size: 13px; padding: 6px 16px; }
+#goto-ok { background: var(--accent-dim); border-color: var(--accent); color: var(--text); }
+
 /* ── Notes ── */
 .note-area {
   display: none; margin: 4px 0 8px;
@@ -678,22 +715,13 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   border-color: var(--tts); color: var(--tts);
   opacity: 1;
 }
-/* Top/end jump buttons: smaller, muted */
-#para-nav #para-top-btn, #para-nav #para-end-btn {
-  width: 36px; height: 36px; font-size: 15px;
+/* Go-to-card: muted like the jump buttons it absorbed (first / last / back). */
+#para-nav #para-goto-btn {
+  width: 36px; height: 36px; font-size: 13px; font-weight: 600;
   opacity: 0.3;
   background: color-mix(in srgb, var(--card) 45%, transparent);
 }
-#para-nav #para-top-btn:hover:not(:disabled), #para-nav #para-end-btn:hover:not(:disabled) { opacity: 1; }
-/* Back-to-previous-focus: muted like the jump buttons, hidden when there is
-   no history to go back to. */
-#para-nav #para-back-btn {
-  width: 36px; height: 36px; font-size: 16px;
-  opacity: 0.3;
-  background: color-mix(in srgb, var(--card) 45%, transparent);
-}
-#para-nav #para-back-btn:hover:not(:disabled) { opacity: 1; }
-#para-nav #para-back-btn:disabled { visibility: hidden; }
+#para-nav #para-goto-btn:hover:not(:disabled) { opacity: 1; }
 /* Short-summary-and-TTS button: small, accent-tinted like the AI cards */
 #para-nav #para-sho-btn {
   width: 46px; height: 30px; border-radius: 15px; font-size: 11px; font-weight: 600;
@@ -791,12 +819,10 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 <!-- Floating para-nav -->
 <div id="para-nav">
   <button id="para-mode-btn" title="↑/↓ button action">⦿</button>
-  <button id="para-top-btn" title="Jump to first paragraph" disabled>⤒</button>
   <button id="para-up-btn" title="Previous paragraph" disabled>▲</button>
   <button id="para-sho-btn" title="Summary + TTS: make a short summary of the next card, then read it aloud" disabled>s+t ↓</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
-  <button id="para-end-btn" title="Jump to last paragraph" disabled>⤓</button>
-  <button id="para-back-btn" title="Back to previously focused paragraph" disabled>↩</button>
+  <button id="para-goto-btn" title="Go to card…" disabled>#→</button>
   <button id="tts-stop-btn" title="Stop all speech">⏹</button>
   <button id="font-inc-btn" title="Increase font size">A+</button>
   <button id="font-dec-btn" title="Decrease font size">A-</button>
@@ -809,6 +835,27 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 
 <!-- Paragraph context menu (long-press / right-click) -->
 <div id="para-ctx-menu"></div>
+
+<!-- Go-to-card panel -->
+<div id="goto-panel" hidden>
+  <div class="goto-row">
+    <button id="goto-minus" title="Previous card">−</button>
+    <input id="goto-num" type="number" inputmode="numeric" pattern="[0-9]*" min="1" step="1"
+           autocomplete="off" aria-label="Card number">
+    <button id="goto-plus" title="Next card">+</button>
+  </div>
+  <input id="goto-slider" type="range" min="1" step="1" aria-label="Scrub to card">
+  <div id="goto-preview"></div>
+  <div class="goto-row goto-jumps">
+    <button id="goto-first">⤒ First</button>
+    <button id="goto-last">⤓ Last</button>
+    <button id="goto-back" disabled>↩ Back</button>
+  </div>
+  <div class="goto-row goto-go">
+    <button id="goto-cancel">Cancel</button>
+    <button id="goto-ok">Go</button>
+  </div>
+</div>
 
 <script>
 (function () {
@@ -907,7 +954,9 @@ function recordFocusJump(target) {
 }
 
 function updateFocusBackBtn() {
-  var b = document.getElementById('para-back-btn');
+  // "Back" now lives inside the go-to panel, so it is only present while that
+  // panel is open; update it when it is there and let openGotoPanel do the rest.
+  var b = document.getElementById('goto-back');
   if (b) b.disabled = !focusHistory.length;
 }
 
@@ -3204,15 +3253,13 @@ function getVisibleWrap(arr) {
 function updateParaNav() {
   var upBtn = document.getElementById('para-up-btn');
   var dnBtn = document.getElementById('para-dn-btn');
-  var endBtn = document.getElementById('para-end-btn');
-  var topBtn = document.getElementById('para-top-btn');
+  var gotoBtn = document.getElementById('para-goto-btn');
   var shoBtn = document.getElementById('para-sho-btn');
   if (!upBtn || !dnBtn) return;
   var wraps = document.querySelectorAll('#content-inner .para-wrap');
-  // Top/bottom jump only need *some* paragraph to exist — they don't depend
-  // on anything being focused/visible/spoken, so they're gated on that alone.
-  if (topBtn) topBtn.disabled = !wraps.length;
-  if (endBtn) endBtn.disabled = !wraps.length;
+  // Go-to only needs *some* card to exist — it doesn't depend on anything
+  // being focused, visible or spoken, so it's gated on that alone.
+  if (gotoBtn) gotoBtn.disabled = !wraps.length;
   if (!wraps.length) {
     upBtn.disabled = true; dnBtn.disabled = true;
     if (shoBtn) shoBtn.disabled = true;
@@ -3403,6 +3450,103 @@ function showShoCountMenu(x, y) {
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
   m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
 }
+
+// ── Go to card ─────────────────────────────────────────────
+// One panel for every "somewhere else in this chapter" move: type a card
+// number, scrub to it, or take one of the three fixed jumps. The number box and
+// the slider are two views of the same value, and the card's opening words are
+// previewed live so a jump can be aimed before it is committed.
+function gotoMax() { return proseWraps().length; }
+
+function gotoSetValue(n, fromSlider) {
+  var max = gotoMax();
+  var numEl = document.getElementById('goto-num');
+  var slider = document.getElementById('goto-slider');
+  var prev = document.getElementById('goto-preview');
+  n = Math.max(1, Math.min(max, parseInt(n, 10) || 1));
+  // Don't fight the keyboard: while typing, the box keeps whatever is in it and
+  // only the slider and preview follow along.
+  if (!fromSlider || document.activeElement !== numEl) numEl.value = n;
+  slider.value = n;
+  var w = wrapByParaNum(n);
+  var blk = w && blockOf(w);
+  var text = blk ? blk.textContent.trim() : '';
+  prev.classList.toggle('miss', !text);
+  prev.textContent = text ? text.slice(0, 140) : 'No card #' + n;
+  return n;
+}
+
+function gotoCommit() {
+  var n = parseInt(document.getElementById('goto-num').value, 10);
+  var w = wrapByParaNum(Math.max(1, Math.min(gotoMax(), n || 1)));
+  closeGotoPanel();
+  if (w) goToWrap(w, true);
+}
+
+function closeGotoPanel() {
+  var p = document.getElementById('goto-panel');
+  if (p) p.hidden = true;
+}
+
+function openGotoPanel() {
+  var arr = proseWraps();
+  if (!arr.length) return;
+  var panel = document.getElementById('goto-panel');
+  var numEl = document.getElementById('goto-num');
+  var slider = document.getElementById('goto-slider');
+  var max = arr.length;
+  numEl.max = max; slider.max = max;
+
+  // Start from where the reader already is, so small hops are a nudge on −/+
+  // rather than a number they have to look up first.
+  var cur = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
+  gotoSetValue(cur ? parseInt(cur.dataset.pnum, 10) : 1);
+  updateFocusBackBtn();
+
+  panel.hidden = false;
+  // Anchor to the nav stack, flipping to whichever side has room.
+  var btn = document.getElementById('para-goto-btn');
+  var r = btn.getBoundingClientRect();
+  var pw = panel.offsetWidth, ph = panel.offsetHeight;
+  var left = document.body.classList.contains('nav-left') ? r.right + 10 : r.left - pw - 10;
+  panel.style.left = Math.max(6, Math.min(left, window.innerWidth - pw - 6)) + 'px';
+  panel.style.top = Math.max(6, Math.min(r.top, window.innerHeight - ph - 6)) + 'px';
+
+  // Select-all on open: the common case is replacing the number outright, and
+  // a nudge on −/+ or the slider still works without touching the keyboard.
+  numEl.focus();
+  numEl.select();
+}
+
+(function () {
+  var numEl = document.getElementById('goto-num');
+  var slider = document.getElementById('goto-slider');
+  if (!numEl) return;
+  numEl.addEventListener('input', function () { gotoSetValue(numEl.value); });
+  numEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); gotoCommit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeGotoPanel(); }
+    // ↑/↓ step the value here instead of moving the reader behind the panel.
+    else if (e.key === 'ArrowUp') { e.preventDefault(); gotoSetValue((parseInt(numEl.value, 10) || 0) + 1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); gotoSetValue((parseInt(numEl.value, 10) || 2) - 1); }
+  });
+  slider.addEventListener('input', function () { gotoSetValue(slider.value, true); });
+  document.getElementById('goto-minus').onclick = function () { gotoSetValue((parseInt(numEl.value, 10) || 2) - 1); numEl.focus(); };
+  document.getElementById('goto-plus').onclick = function () { gotoSetValue((parseInt(numEl.value, 10) || 0) + 1); numEl.focus(); };
+  document.getElementById('goto-ok').onclick = gotoCommit;
+  document.getElementById('goto-cancel').onclick = closeGotoPanel;
+  document.getElementById('goto-first').onclick = function () {
+    var arr = proseWraps(); closeGotoPanel(); if (arr.length) goToWrap(arr[0], true);
+  };
+  document.getElementById('goto-last').onclick = function () {
+    var arr = proseWraps(); closeGotoPanel(); if (arr.length) goToWrap(arr[arr.length - 1], true);
+  };
+  document.getElementById('goto-back').onclick = function () { closeGotoPanel(); goBackFocus(); };
+  document.addEventListener('mousedown', function (e) {
+    var p = document.getElementById('goto-panel');
+    if (!p.hidden && !p.contains(e.target) && e.target.id !== 'para-goto-btn') closeGotoPanel();
+  });
+})();
 
 // ── Floating highlight button ─────────────────────────────────────────────────
 var hlFloat = document.getElementById('hl-float');
@@ -3812,13 +3956,6 @@ document.addEventListener('DOMContentLoaded', function () {
   document.getElementById('overlay').onclick = closeSidebar;
 
   // ── Para-nav buttons ──
-  // Top/end jumps resolve their target off the prose list alone, so they work
-  // with nothing focused, spoken or selected.
-  document.getElementById('para-top-btn').onclick = function () {
-    var arr = proseWraps();
-    if (!arr.length) { document.getElementById('chapter-content').scrollTop = 0; return; }
-    goToWrap(arr[0], true);
-  };
   document.getElementById('tts-stop-btn').onclick = function () {
     paraFocusDetached = false;
     stopAllTts();
@@ -3826,7 +3963,7 @@ document.addEventListener('DOMContentLoaded', function () {
       w.classList.remove('speaking', 'paused', 'tts-initiated');
     });
   };
-  document.getElementById('para-back-btn').onclick = function () { goBackFocus(); };
+  document.getElementById('para-goto-btn').onclick = function () { openGotoPanel(); };
   document.getElementById('font-inc-btn').onclick = function () { changeFontSize(1); };
   document.getElementById('font-dec-btn').onclick = function () { changeFontSize(-1); };
   var modeBtn = document.getElementById('para-mode-btn');
@@ -3873,11 +4010,6 @@ document.addEventListener('DOMContentLoaded', function () {
     shoFocusedAndSpeak();
   };
   shoBtn2.title = 'Summary + TTS of the focused paragraph — hold to span several';
-  document.getElementById('para-end-btn').onclick = function () {
-    var arr = proseWraps();
-    if (!arr.length) return;
-    goToWrap(arr[arr.length - 1], true);
-  };
 
   // ▼: next paragraph. Multi-paragraph TTS now lives on a long-press of the
   // card text itself, so the chain starts from the card the reader is touching.
