@@ -325,9 +325,10 @@ body.multi-col #content-inner > .para-wrap.para-focused {
 }
 .para-wrap.para-focused .para-num,
 .para-wrap.speaking .para-num { color: var(--accent); border-color: var(--accent-dim); }
-/* The badge is the favorite toggle: clicking #N stars the paragraph. */
+/* The badge is the card's handle: tap focuses it, hold opens its menu. Hover
+   hints at focus rather than at favouriting, which now lives in that menu. */
 .para-num { cursor: pointer; }
-.para-num:hover { color: var(--fav); border-color: var(--fav); }
+.para-num:hover { color: var(--accent); border-color: var(--accent-dim); }
 .para-wrap.para-hl .para-num {
   color: var(--fav); border-color: var(--fav);
   background: color-mix(in srgb, var(--fav) 18%, var(--bg2));
@@ -744,7 +745,6 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
       <span id="book-author-text"></span>
     </span>
     <div id="book-info" hidden></div>
-    <button id="bm-btn" class="icon-btn" title="Save place" style="display:none">🔖</button>
     <button id="open-btn" style="white-space:nowrap;flex:0 0 auto;font-size:13px;padding:5px 11px">Open EPUB</button>
     <button id="cfg-btn" class="icon-btn" title="Settings">⚙</button>
     <button id="theme-btn" class="icon-btn" title="Toggle theme">◑</button>
@@ -2343,43 +2343,27 @@ async function parseEpub(buf) {
 // ── Bookmark ──────────────────────────────────────────────────────────────────
 function initBook(b) {
   bookKey = 'bj3_book_' + (b.title + b.creator).replace(/[^a-zA-Z0-9]/g, '_').slice(0, 48);
-  document.getElementById('bm-btn').style.display = '';
   var d = getBookData();
 }
 
-function saveBookmark() {
+// The bookmark is a card, not a scroll offset: it is set from a card's own
+// #N menu, so it can name the exact place rather than a pixel position that
+// stops meaning anything once the column count or font size changes.
+function saveBookmarkAt(ci, bidx) {
   var d = getBookData();
-  d.bookmark = { chIdx: chIdx, scrollTop: document.getElementById('chapter-content').scrollTop };
+  d.bookmark = { chIdx: ci, bidx: bidx };
   saveBookData(d);
-  // flash the button
-  var btn = document.getElementById('bm-btn');
-  btn.textContent = '✓';
-  setTimeout(function () { btn.textContent = '🔖'; }, 1200);
 }
 
 function returnToBookmark() {
   var d = getBookData();
   if (!d.bookmark) return;
-  var savedScroll = d.bookmark.scrollTop || 0;
   goChapter(d.bookmark.chIdx, true);
   setTimeout(function () {
-    document.getElementById('chapter-content').scrollTop = savedScroll;
-  }, 60);
+    var w = document.querySelector('#content-inner .para-wrap[data-bidx="' + d.bookmark.bidx + '"]');
+    if (w) goToWrap(w, true);
+  }, 80);
 }
-
-// Auto-update bookmark scroll position when already set
-var scrollTimer = null;
-document.getElementById('chapter-content').addEventListener('scroll', function () {
-  if (!bookKey) return;
-  clearTimeout(scrollTimer);
-  scrollTimer = setTimeout(function () {
-    var d = getBookData();
-    if (d.bookmark == null) return;
-    d.bookmark.chIdx = chIdx;
-    d.bookmark.scrollTop = document.getElementById('chapter-content').scrollTop;
-    saveBookData(d);
-  }, 1500);
-}, { passive: true });
 
 // ── Read state ────────────────────────────────────────────────────────────────
 function markRead(ci, bidx, wrap) {
@@ -2528,6 +2512,63 @@ function isTapExempt(t) {
   return !!(t.closest('.para-actions') || t.closest('.note-area') || t.closest('.llm-card') ||
             t.closest('mark') || t.closest('.read-check-btn') || t.closest('.para-ai-bar') ||
             t.closest('.para-num'));
+}
+
+// The #N badge is the card's handle: a tap focuses the card, a hold opens the
+// menu of things you can do to it. Favouriting and bookmarking live only here,
+// so there is exactly one place to look for them.
+function showCardNumMenu(x, y, wrap, ci, bidx) {
+  var m = document.getElementById('para-ctx-menu');
+  m.innerHTML = '';
+  function item(label, fn) {
+    var b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = function (e) { e.stopPropagation(); hideParaCtxMenu(); fn(); };
+    m.appendChild(b);
+  }
+  var isFav = wrap.classList.contains('para-hl');
+  item(isFav ? '★ Remove favorite' : '☆ Favorite', function () { toggleParaHighlight(ci, bidx, wrap); });
+  item('🔖 Bookmark (save place)', function () { saveBookmarkAt(ci, bidx); });
+  item('◉ Focus this card', function () { goToWrap(wrap, true); });
+
+  m.style.display = 'flex';
+  var w = 190, h = 130;
+  m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
+}
+
+// Wire a #N badge: tap focuses, hold (or right-click) opens its menu.
+function bindCardNum(numEl, wrap, ci, bidx) {
+  var nStart = { x: 0, y: 0 }, nTimer = null, nLong = false;
+  function cancel() { clearTimeout(nTimer); nTimer = null; }
+  numEl.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
+    nStart = { x: e.clientX, y: e.clientY };
+    nLong = false;
+    cancel();
+    var hx = e.clientX, hy = e.clientY;
+    nTimer = setTimeout(function () {
+      nLong = true;
+      showCardNumMenu(hx - 20, hy - 20, wrap, ci, bidx);
+      if (navigator.vibrate) navigator.vibrate(40);
+    }, 600);
+  });
+  numEl.addEventListener('pointermove', function (e) {
+    if (Math.abs(e.clientX - nStart.x) > 8 || Math.abs(e.clientY - nStart.y) > 8) cancel();
+  });
+  numEl.addEventListener('pointercancel', cancel);
+  numEl.addEventListener('pointerleave', cancel);
+  numEl.addEventListener('contextmenu', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    cancel(); nLong = true;
+    showCardNumMenu(e.clientX - 20, e.clientY - 20, wrap, ci, bidx);
+  });
+  numEl.addEventListener('pointerup', function (e) { e.stopPropagation(); cancel(); });
+  numEl.onclick = function (e) {
+    e.stopPropagation();
+    if (nLong) { nLong = false; return; }
+    goToWrap(wrap, true);
+  };
 }
 
 // ── Paragraph context menu (shared popup, used by the TTS-count menu) ────────
@@ -2836,13 +2877,8 @@ function goChapter(i, skipScrollReset) {
         var numEl = document.createElement('span');
         numEl.className = 'para-num';
         numEl.textContent = '#' + currentPnum;
-        numEl.title = 'Paragraph ' + currentPnum + ' — click to favorite';
-        (function (w, capturedBidx) {
-          numEl.onclick = function (e) {
-            e.stopPropagation();
-            toggleParaHighlight(i, capturedBidx, w);
-          };
-        })(wrap, currentBidx);
+        numEl.title = 'Card ' + currentPnum + ' — tap to focus, hold for favorite / bookmark';
+        bindCardNum(numEl, wrap, i, currentBidx);
         aiBar.appendChild(numEl);
 
         var sumBtn2 = document.createElement('button');
@@ -3010,13 +3046,8 @@ function goChapter(i, skipScrollReset) {
           var soloNum = document.createElement('span');
           soloNum.className = 'para-num para-num-solo';
           soloNum.textContent = '#' + currentPnum;
-          soloNum.title = 'Paragraph ' + currentPnum + ' — click to favorite';
-          (function (w, capturedBidx) {
-            soloNum.onclick = function (e) {
-              e.stopPropagation();
-              toggleParaHighlight(i, capturedBidx, w);
-            };
-          })(wrap, currentBidx);
+          soloNum.title = 'Card ' + currentPnum + ' — tap to focus, hold for favorite / bookmark';
+          bindCardNum(soloNum, wrap, i, currentBidx);
           wrap.insertBefore(soloNum, wrap.firstChild);
         }
 
@@ -3119,8 +3150,23 @@ function buildFavsList() {
       items.push({ ci: ci, bidx: bidx, text: (paraHlText[ciStr] || {})[bidx] || '' });
     });
   });
+  // The bookmark lives here too — it is the one saved place, so it sits above
+  // the favourites rather than needing a panel of its own.
+  if (d.bookmark && typeof d.bookmark.bidx === 'number') {
+    var bch = book.chapters[d.bookmark.chIdx];
+    var bdiv = document.createElement('div');
+    bdiv.className = 'fav-item fav-bookmark';
+    bdiv.innerHTML = '<div class="fav-ch">🔖 ' + escHtml((bch && bch.title) || ('Chapter ' + (d.bookmark.chIdx + 1))) + '</div>';
+    bdiv.onclick = function () {
+      if (window.innerWidth <= 680) closeSidebar();
+      returnToBookmark();
+    };
+    list.appendChild(bdiv);
+  }
   if (!items.length) {
-    list.innerHTML = '<div class="fav-empty">No favorites yet.<br>Click the #N badge on any paragraph to mark it.</div>';
+    if (!list.childNodes.length) {
+      list.innerHTML = '<div class="fav-empty">No favorites yet.<br>Hold the #N badge on any card to mark it.</div>';
+    }
     return;
   }
   items.forEach(function (it) {
@@ -3740,7 +3786,6 @@ document.addEventListener('DOMContentLoaded', function () {
     saveCfg();
   };
 
-  document.getElementById('bm-btn').onclick = saveBookmark;
 
   // Auto-reload last epub
   idbGet('lastEpub').then(function (last) {
