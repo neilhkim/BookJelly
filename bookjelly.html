@@ -485,6 +485,20 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   border: none; border-top: 1px solid var(--line); margin: 3px 2px;
 }
 
+/* ── In-card "back to top of this card" ──
+   Only meaningful on a card tall enough that its own top has scrolled away, so
+   it is shown by script rather than by hover, and only then. Sits at the card's
+   bottom-right, inside the card, so it reads as belonging to it. */
+.card-toptop {
+  display: none; position: absolute; right: 10px; bottom: 8px; z-index: 5;
+  font-size: 11px; padding: 3px 10px; border-radius: 12px;
+  color: var(--accent); border: 1px solid var(--accent-dim);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  opacity: .55;
+}
+.para-wrap.show-toptop .card-toptop { display: block; }
+.card-toptop:hover { opacity: 1; }
+
 /* ── Go-to-card panel ── */
 #goto-panel {
   position: fixed; z-index: 510; display: flex; flex-direction: column; gap: 9px;
@@ -730,6 +744,13 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   border-color: var(--tts); color: var(--tts);
   opacity: 1;
 }
+/* End-of-card: muted like the go-to button beside it. */
+#para-nav #para-cardend-btn {
+  width: 36px; height: 36px; font-size: 15px;
+  opacity: 0.3;
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+}
+#para-nav #para-cardend-btn:hover:not(:disabled) { opacity: 1; }
 /* Go-to-card: muted like the jump buttons it absorbed (first / last / back). */
 #para-nav #para-goto-btn {
   width: 36px; height: 36px; font-size: 13px; font-weight: 600;
@@ -837,6 +858,7 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   <button id="para-up-btn" title="Previous paragraph" disabled>▲</button>
   <button id="para-sho-btn" title="Summary + TTS: make a short summary of the next card, then read it aloud" disabled>s+t ↓</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
+  <button id="para-cardend-btn" title="Scroll to the end of this card" disabled>⤓</button>
   <button id="para-goto-btn" title="Go to card…" disabled>#→</button>
   <button id="tts-stop-btn" title="Stop all speech">⏹</button>
   <button id="font-inc-btn" title="Increase font size">A+</button>
@@ -1915,6 +1937,52 @@ function scrollElToTop(el, smooth) {
   if (smooth) fastScrollTo(cc, top, 120); else cc.scrollTop = top;
 }
 
+// Bring an element's BOTTOM to the bottom of the reader area — the counterpart
+// to scrollElToTop, for reading down a card that is taller than the screen. A
+// card that already fits is left where it is rather than being pulled upward,
+// since scrolling a fully visible card would only lose context above it.
+function scrollElToBottom(el, smooth) {
+  var cc = document.getElementById('chapter-content');
+  if (!cc || !el) return;
+  var ccRect = cc.getBoundingClientRect();
+  var elRect = el.getBoundingClientRect();
+  if (elRect.bottom <= ccRect.bottom - 8) return;
+  var delta = elRect.bottom - ccRect.bottom;
+  var top = Math.max(0, Math.min(cc.scrollHeight - cc.clientHeight, cc.scrollTop + delta + 10));
+  if (smooth) fastScrollTo(cc, top, 120); else cc.scrollTop = top;
+}
+
+// ── In-card "back to the top of this card" ──────────────────────────
+// A card taller than the screen loses its own beginning as you read down it.
+// Each such card carries a small button at its bottom, revealed only while its
+// top is actually off-screen — the mirror of the nav's end-of-card button.
+function refreshCardTopButtons() {
+  var cc = document.getElementById('chapter-content');
+  if (!cc) return;
+  var ccRect = cc.getBoundingClientRect();
+  document.querySelectorAll('#content-inner .para-wrap.prose').forEach(function (w) {
+    var r = w.getBoundingClientRect();
+    // Worth offering only when the top has scrolled away AND there is still
+    // card below the fold to be reading — otherwise the card is on its way out
+    // of view and the button would just be clutter.
+    var show = r.top < ccRect.top - 4 && r.bottom > ccRect.top + 40;
+    w.classList.toggle('show-toptop', show);
+  });
+}
+
+// One listener for the whole chapter rather than one per card.
+(function () {
+  var cc = document.getElementById('chapter-content');
+  if (!cc) return;
+  var pending = false;
+  cc.addEventListener('scroll', function () {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; refreshCardTopButtons(); });
+  }, { passive: true });
+  window.addEventListener('resize', refreshCardTopButtons);
+})();
+
 // ── Column layout ─────────────────────────────────────────────────────────────
 // 1, 2 or 3 columns depending on how much room the window has. The CSS media
 // queries own the thresholds and the fixed card size; this only mirrors the
@@ -2711,6 +2779,7 @@ function renderBook(b) {
     document.getElementById('sidebar').classList.remove('collapsed');
   }
   updateColumnLayout();
+  setTimeout(refreshCardTopButtons, 0);
   b.chapters.forEach(function (ch, i) { ch.title = chapterTitle(ch, titleMethod, i); });
   var mBtn = document.getElementById('title-method-btn');
   mBtn.style.display = '';
@@ -3120,6 +3189,18 @@ function goChapter(i, skipScrollReset) {
         // Headings are read aloud in sequence but get no AI bar of their own.
         if (!isHeading) {
           wrap.insertBefore(aiBar, wrap.firstChild);
+          // Revealed by refreshCardTopButtons only while this card's own top is
+          // off-screen; on a card that fits, it never appears.
+          var topTop = document.createElement('button');
+          topTop.className = 'card-toptop';
+          topTop.textContent = '↑ top of card';
+          topTop.title = 'Back to the top of this card';
+          (function (w) {
+            topTop.onclick = function (e) { e.stopPropagation(); scrollElToTop(w, true); };
+            topTop.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+            topTop.addEventListener('pointerup', function (e) { e.stopPropagation(); });
+          })(wrap);
+          wrap.appendChild(topTop);
         } else {
           var soloNum = document.createElement('span');
           soloNum.className = 'para-num para-num-solo';
@@ -3289,6 +3370,8 @@ function updateParaNav() {
   // Go-to only needs *some* card to exist — it doesn't depend on anything
   // being focused, visible or spoken, so it's gated on that alone.
   if (gotoBtn) gotoBtn.disabled = !wraps.length;
+  var endBtn2 = document.getElementById('para-cardend-btn');
+  if (endBtn2) endBtn2.disabled = !wraps.length;
   if (!wraps.length) {
     upBtn.disabled = true; dnBtn.disabled = true;
     if (shoBtn) shoBtn.disabled = true;
@@ -4118,6 +4201,14 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.para-wrap.speaking, .para-wrap.paused').forEach(function (w) {
       w.classList.remove('speaking', 'paused', 'tts-initiated');
     });
+  };
+  // End-of-card: the counterpart to the top-alignment a focus does. Acts on the
+  // focused card, falling back to whatever is on screen when nothing is focused.
+  document.getElementById('para-cardend-btn').onclick = function () {
+    var arr = proseWraps();
+    if (!arr.length) return;
+    var w = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
+    if (w) scrollElToBottom(w, true);
   };
   document.getElementById('para-goto-btn').onclick = function () { openGotoPanel(); };
   document.getElementById('font-inc-btn').onclick = function () { changeFontSize(1); };
