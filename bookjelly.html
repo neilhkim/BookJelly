@@ -191,24 +191,38 @@ select, input[type=text], input[type=password] {
 
 /* ── Multi-column card grid ──────────────────────────────────────
    Wide screens left a lot of empty gutter with one 700px text column. Above the
-   thresholds below the paragraph cards flow into 2 or 3 columns, in reading
-   order across each row (1-2 / 3-4), every card in a row the same height so
-   rows line up. Anything that is not a card (chapter heading, summarize bar)
-   spans the full width and starts a fresh row.
+   thresholds below the cards flow into 2 or 3 columns, in reading order across
+   each row (1-2 / 3-4). Anything that is not a card (chapter heading, summarize
+   bar) spans the full width and starts a fresh row.
 
-   Card width and row height are FIXED per layout, chosen off the viewport, so
-   opening or collapsing the TOC never reflows the grid — the block just
-   re-centers in whatever room is left. */
+   Card WIDTH is fixed per layout and chosen off the viewport, so opening or
+   collapsing the TOC never reflows the grid — the block just re-centers in
+   whatever room is left. Card HEIGHT is not fixed: each grid row sizes to its
+   own tallest card, which is what keeps a row aligned without forcing short
+   rows to be as tall as the longest card in the chapter. Nothing is clipped, so
+   no card ever needs a scrollbar of its own.
+
+   The reader can also pin the count to 1, 2 or 3 from Settings; body.cols-N
+   overrides the width-derived value below. */
 @media (min-width: 1500px) {
-  #content-inner { --cols: 2; --card-w: 620px; --card-h: 460px; max-width: none; width: max-content; }
+  #content-inner { --cols: 2; --card-w: 620px; max-width: none; width: max-content; }
 }
 @media (min-width: 2160px) {
   #content-inner { --cols: 3; }
 }
+/* Forced counts. 1 keeps the original single centred text column; 2 and 3 need
+   the fixed card width the auto layout uses, since below 1500px it is unset. */
+body.cols-1 #content-inner { --cols: 1; max-width: 700px; width: auto; }
+body.cols-2 #content-inner { --cols: 2; --card-w: 620px; max-width: none; width: max-content; }
+body.cols-3 #content-inner { --cols: 3; --card-w: 620px; max-width: none; width: max-content; }
+
 body.multi-col #content-inner {
   display: grid;
   grid-template-columns: repeat(var(--cols, 1), var(--card-w));
-  grid-auto-rows: var(--card-h);
+  /* Rows size to content, so each row is exactly as tall as its own tallest
+     card and every card in that row stretches to match it. */
+  grid-auto-rows: auto;
+  align-items: stretch;
   gap: 18px 22px;
 }
 /* Full-bleed rows: only .para-wrap cards take part in the column flow. */
@@ -217,11 +231,12 @@ body.multi-col #content-inner > *:not(.para-wrap) {
 }
 body.multi-col #content-inner > .para-wrap {
   /* Cards sit side by side, so give each one its own edge instead of relying
-     on the single-column page background. Fixed box; overflowing text scrolls
-     inside the card rather than stretching the row. */
+     on the single-column page background. Height comes from the row, and the
+     content is never taller than the row, so this must not scroll or clip. */
   border: 1px solid var(--line); border-radius: 9px;
   padding: 10px 12px 12px; background: var(--bg2);
-  overflow-y: auto;
+  overflow: visible;
+  min-width: 0;
 }
 body.multi-col #content-inner > .para-wrap.para-focused {
   border-color: var(--accent-dim);
@@ -1907,6 +1922,12 @@ function scrollElToTop(el, smooth) {
 function updateColumnLayout() {
   var inner = document.getElementById('content-inner');
   if (!inner) return;
+  // A forced count wins over the width-derived one. The body class has to go on
+  // before --cols is read, since that is what the CSS override keys off.
+  var forced = cfg.cardCols && cfg.cardCols !== 'auto' ? parseInt(cfg.cardCols, 10) : 0;
+  document.body.classList.toggle('cols-1', forced === 1);
+  document.body.classList.toggle('cols-2', forced === 2);
+  document.body.classList.toggle('cols-3', forced === 3);
   var cols = parseInt(getComputedStyle(inner).getPropertyValue('--cols'), 10) || 1;
   document.body.classList.toggle('multi-col', cols > 1);
   document.body.dataset.cols = cols;
@@ -3931,6 +3952,9 @@ function buildSettings() {
   navSel.id = 'cfg-paranav-sel';
   row('↑/↓ button action', navSel);
   syncParaModeBtn();
+  row('Card columns', sel('cardCols', [
+    ['auto', 'Auto (fit width)'], ['1', '1 column'], ['2', '2 columns'], ['3', '3 columns'],
+  ], 'auto', updateColumnLayout));
   row('Button side', sel('navSide', [['right', 'Right (default)'], ['left', 'Left']], 'right',
     applyNavSide));
   applyNavSide(cfg.navSide || 'right');
