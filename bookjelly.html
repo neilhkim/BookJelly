@@ -3488,6 +3488,36 @@ function closeGotoPanel() {
   if (p) p.hidden = true;
 }
 
+// The number box raises a keypad on touch, and that keypad covers the bottom
+// of the screen — so the panel is pinned near the TOP of whatever is still
+// visible rather than beside the nav button that opened it. visualViewport
+// reports the space the keyboard leaves; without it, fall back to the window.
+function positionGotoPanel() {
+  var panel = document.getElementById('goto-panel');
+  if (!panel || panel.hidden) return;
+  var btn = document.getElementById('para-goto-btn');
+  var vv = window.visualViewport;
+  var vw = vv ? vv.width : window.innerWidth;
+  var vh = vv ? vv.height : window.innerHeight;
+  var vTop = vv ? vv.offsetTop : 0;
+  var vLeft = vv ? vv.offsetLeft : 0;
+  var pw = panel.offsetWidth, ph = panel.offsetHeight;
+
+  // Horizontally still beside the nav stack, on whichever side has room.
+  var r = btn.getBoundingClientRect();
+  var left = document.body.classList.contains('nav-left') ? r.right + 10 : r.left - pw - 10;
+  panel.style.left = Math.max(vLeft + 6, Math.min(left, vLeft + vw - pw - 6)) + 'px';
+  // Vertically near the top of the visible area, clamped so it never runs off
+  // the bottom on a short viewport.
+  panel.style.top = Math.max(vTop + 6, Math.min(vTop + 12, vTop + vh - ph - 6)) + 'px';
+}
+
+// The keypad opening or closing resizes the visual viewport, not the window.
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', positionGotoPanel);
+  window.visualViewport.addEventListener('scroll', positionGotoPanel);
+}
+
 function openGotoPanel() {
   var arr = proseWraps();
   if (!arr.length) return;
@@ -3504,13 +3534,7 @@ function openGotoPanel() {
   updateFocusBackBtn();
 
   panel.hidden = false;
-  // Anchor to the nav stack, flipping to whichever side has room.
-  var btn = document.getElementById('para-goto-btn');
-  var r = btn.getBoundingClientRect();
-  var pw = panel.offsetWidth, ph = panel.offsetHeight;
-  var left = document.body.classList.contains('nav-left') ? r.right + 10 : r.left - pw - 10;
-  panel.style.left = Math.max(6, Math.min(left, window.innerWidth - pw - 6)) + 'px';
-  panel.style.top = Math.max(6, Math.min(r.top, window.innerHeight - ph - 6)) + 'px';
+  positionGotoPanel();
 
   // Select-all on open: the common case is replacing the number outright, and
   // a nudge on −/+ or the slider still works without touching the keyboard.
