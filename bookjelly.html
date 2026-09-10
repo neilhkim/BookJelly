@@ -527,6 +527,89 @@ body.hide-notes .note-area { display: none !important; }
 }
 .note-ta::placeholder { color: var(--faint); }
 
+/* ── Note tags (marked cards only) ── */
+/* A one-tap verdict on a card worth coming back to. Only rendered on a
+   favorited or bookmarked card, so it never adds furniture to ordinary text. */
+.tag-strip {
+  display: flex; flex-wrap: wrap; gap: 4px;
+  margin: 5px 0 7px; padding: 6px 8px;
+  border-left: 3px solid var(--fav);
+  border-radius: 0 7px 7px 0;
+  background: color-mix(in srgb, var(--fav) 7%, var(--bg2));
+}
+/* Hidden with the rest of the note furniture by Settings ▸ Display ▸ Notes. */
+body.hide-notes .tag-strip { display: none !important; }
+.tag-strip button {
+  font-size: 10.5px; line-height: 1; padding: 4px 7px;
+  border-radius: 999px; cursor: pointer;
+  color: var(--faint); background: transparent;
+  border: 1px solid var(--line);
+  min-height: unset; white-space: nowrap;
+  transition: color .12s, border-color .12s, background .12s;
+}
+.tag-strip button:hover { color: var(--text); border-color: var(--dim); }
+/* An applied tag reads as a statement, not a control: filled, full strength. */
+.tag-strip button.on {
+  color: var(--bg); background: var(--fav);
+  border-color: var(--fav); font-weight: 600;
+}
+/* Collapsed by default, a marked card shows only the tags actually applied —
+   twenty presets would otherwise bury the paragraph. The presets appear when
+   the reader opens the strip with its own button, rather than on hover: hover
+   does not exist on touch, and a grid this size appearing under a stray
+   pointer is worse than a deliberate tap. */
+.tag-strip:not(.open) button:not(.on):not(.tag-more) { display: none; }
+/* Opening the strip turns the presets into a labelled block, so a long list
+   reads as a menu rather than as tags already applied. */
+.tag-strip.open { flex-direction: column; align-items: flex-start; }
+.tag-strip .tag-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tag-strip.open .tag-row { width: 100%; }
+.tag-strip .tag-more {
+  color: var(--dim); border-style: dashed; font-weight: 600;
+}
+.tag-strip .tag-more:hover { color: var(--fav); border-color: var(--fav); }
+/* The preset menu, only present while open. One row per group: the grouping
+   is the whole point, so it must not depend on where the text happens to
+   wrap. Rows are separated a little more than the chips within a row, so
+   related tags read as a cluster. */
+.tag-strip .tag-presets {
+  display: none; flex-direction: column; gap: 5px;
+  padding-top: 6px; margin-top: 5px; width: 100%;
+  border-top: 1px solid color-mix(in srgb, var(--fav) 25%, transparent);
+}
+.tag-strip.open .tag-presets { display: flex; }
+.tag-strip .tag-group { display: flex; flex-wrap: wrap; gap: 4px; }
+/* The reader's own tag sits apart from the presets — it is a different kind
+   of thing, not one more option in the list. */
+.tag-strip .tag-own-row {
+  margin-top: 2px; padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--fav) 20%, transparent);
+}
+.tag-strip .tag-add {
+  color: var(--dim); border-style: dashed; font-weight: 600;
+}
+.tag-strip .tag-add:hover { color: var(--fav); border-color: var(--fav); }
+/* A custom tag is the reader's own words, so it is distinguished from the
+   presets even when applied. */
+.tag-strip button.tag-custom.on {
+  background: color-mix(in srgb, var(--fav) 22%, var(--bg2));
+  color: var(--fav); border-color: var(--fav);
+}
+.tag-strip .tag-input {
+  font: 10.5px/1 inherit; color: var(--text);
+  background: var(--bg2); border: 1px solid var(--fav);
+  border-radius: 999px; padding: 4px 7px; width: 108px; outline: none;
+}
+/* Tag chips on a favourites row, so the list reads as verdicts not just text. */
+.fav-item .fav-tags {
+  display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px;
+}
+.fav-item .fav-tags span {
+  font-size: 9.5px; line-height: 1; padding: 3px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--fav) 20%, transparent);
+  color: var(--fav); border: 1px solid color-mix(in srgb, var(--fav) 35%, transparent);
+}
+
 /* ── Chapter summary bar ── */
 .sum-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .sum-bar button { font-size: 12px; padding: 4px 12px; color: var(--accent); border-color: var(--accent-dim); }
@@ -2663,8 +2746,19 @@ function initBook(b) {
 // stops meaning anything once the column count or font size changes.
 function saveBookmarkAt(ci, bidx) {
   var d = getBookData();
+  var prev = d.bookmark;
   d.bookmark = { chIdx: ci, bidx: bidx };
   saveBookData(d);
+  // The bookmark moved: the card it left may no longer be marked, and the card
+  // it landed on now is, so both strips are re-evaluated.
+  if (prev && prev.chIdx === chIdx) {
+    var pw = document.querySelector('#content-inner .para-wrap[data-bidx="' + prev.bidx + '"]');
+    if (pw) syncTagStrip(pw, chIdx, prev.bidx);
+  }
+  if (ci === chIdx) {
+    var nw = document.querySelector('#content-inner .para-wrap[data-bidx="' + bidx + '"]');
+    if (nw) syncTagStrip(nw, ci, bidx);
+  }
 }
 
 function returnToBookmark() {
@@ -2756,6 +2850,201 @@ function attachNote(wrap, ci, bidx, noteBtn) {
   };
 }
 
+// ── Note tags ────────────────────────────────────────────────────────────────
+// A short, structured verdict on a card the reader has already singled out.
+// Free-text notes (d.notes) stay as they are; these are one tap and stored
+// separately so they can be listed, counted and shown as chips.
+// Laid out as one gradient rather than arbitrary groups: the strip renders in
+// this order, so neighbours should feel alike and opposites should be far
+// apart. It runs praise → value → things to do → structure → doubt → dissent,
+// which puts 'agree' at one end and 'disagree' at the other with the neutral,
+// actionable tags buffering between them. Reordering is safe — tags are stored
+// by name, so an existing tag survives any change to this list.
+// A fixed layout, set here once: each inner array is one row in the menu, so
+// related tags always sit together and unrelated ones always sit apart, rather
+// than landing wherever the browser happens to wrap a single long row.
+//
+// The rows run as one gradient — praise, then why it is worth keeping, then
+// what to do about it, then where it fits, then doubt hardening into dissent.
+// 'agree' and 'disagree' end up at opposite ends of that gradient, which is
+// the point: the two tags most easily confused for one another are never
+// neighbours.
+var NOTE_TAG_ROWS = [
+  // How it struck me — and 'agree' belongs here, as assent is a positive
+  // reaction, which also puts it as far as possible from 'disagree' below.
+  ['agree', 'impressive', 'insightful', 'surprising', 'learned something new'],
+  // Why it is worth keeping.
+  ['important', 'useful', 'key argument', 'quote-worthy'],
+  // What to do about it later.
+  ['remember', 'revisit', 'look up', 'todo', 'connects to'],
+  // It did not land — the fault may be mine.
+  ['unclear', 'confusing'],
+  // Doubt hardening into dissent, at the opposite end from 'agree'.
+  ['questionable', 'weak', 'disagree'],
+];
+// Flat list of the same tags, for membership tests (preset vs. the reader's own).
+var NOTE_TAGS = NOTE_TAG_ROWS.reduce(function (a, r) { return a.concat(r); }, []);
+// Custom tags are meant to be a word or two, not a sentence — the free-text
+// note is the place for anything longer.
+var TAG_MAX = 24;
+
+function tagKey(ci, bidx) { return ci + '-' + bidx; }
+function getTags(ci, bidx) {
+  var d = getBookData();
+  var v = (d.tags || {})[tagKey(ci, bidx)];
+  return Array.isArray(v) ? v : [];
+}
+function setTags(ci, bidx, arr) {
+  var d = getBookData();
+  if (!d.tags) d.tags = {};
+  var k = tagKey(ci, bidx);
+  if (arr && arr.length) d.tags[k] = arr;
+  else delete d.tags[k];
+  saveBookData(d);
+  var panel = document.getElementById('favs-panel');
+  if (panel && !panel.hidden) buildFavsList();
+}
+function toggleTag(ci, bidx, tag) {
+  var arr = getTags(ci, bidx);
+  var i = arr.indexOf(tag);
+  if (i === -1) arr.push(tag); else arr.splice(i, 1);
+  setTags(ci, bidx, arr);
+  return arr.indexOf(tag) !== -1;
+}
+
+// True when a card has been singled out — favorited, or the saved bookmark.
+// The tag strip appears on exactly these, so marking a card is what gives you
+// somewhere to record why you marked it.
+function isCardMarked(wrap, ci, bidx) {
+  if (wrap && wrap.classList.contains('para-hl')) return true;
+  var d = getBookData();
+  return !!(d.bookmark && d.bookmark.chIdx === ci && d.bookmark.bidx === bidx);
+}
+
+// Build (or rebuild) the tag strip on a wrap. Called when a card is marked and
+// when the chapter renders; removes the strip again once a card is unmarked,
+// but never discards the tags themselves — re-marking brings them back.
+function syncTagStrip(wrap, ci, bidx, keepOpen) {
+  if (!wrap) return;
+  var old = wrap.querySelector(':scope > .tag-strip');
+  if (!isCardMarked(wrap, ci, bidx)) { if (old) old.remove(); return; }
+  // Rebuilding must not close a strip the reader is working in, so the open
+  // state is carried across the rebuild.
+  var wasOpen = keepOpen || (old && old.classList.contains('open'));
+  var applied = getTags(ci, bidx);
+  var strip = old || document.createElement('div');
+  strip.className = 'tag-strip' + (wasOpen ? ' open' : '');
+  strip.innerHTML = '';
+
+  // Row 1: the tags actually on this card, plus the controls. This is all a
+  // collapsed strip shows, so a marked card reads as its own verdicts.
+  var row = document.createElement('div');
+  row.className = 'tag-row';
+  strip.appendChild(row);
+
+  function chip(tag, isCustom, host) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = tag;
+    if (isCustom) b.classList.add('tag-custom');
+    if (applied.indexOf(tag) !== -1) b.classList.add('on');
+    b.title = applied.indexOf(tag) !== -1 ? 'Remove this tag' : 'Add this tag';
+    b.onclick = function (e) {
+      e.stopPropagation();
+      toggleTag(ci, bidx, tag);
+      // Keep the menu open while tagging: adding several tags in a row is the
+      // normal case, and closing after each one would mean reopening each time.
+      syncTagStrip(wrap, ci, bidx, strip.classList.contains('open'));
+    };
+    b.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    (host || row).appendChild(b);
+    return b;
+  }
+
+  // Applied tags first, the reader's own ahead of the presets.
+  applied.forEach(function (t) { if (NOTE_TAGS.indexOf(t) === -1) chip(t, true); });
+  applied.forEach(function (t) { if (NOTE_TAGS.indexOf(t) !== -1) chip(t, false); });
+
+  // The open/close control. Doubles as the affordance on an untagged card,
+  // where it is the only thing in the strip.
+  var more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'tag-more';
+  function labelMore() {
+    more.textContent = strip.classList.contains('open')
+      ? 'close'
+      : (applied.length ? '+ tag' : '+ tag why');
+    more.title = strip.classList.contains('open') ? 'Hide the tag list' : 'Tag why this card is marked';
+  }
+  more.onclick = function (e) {
+    e.stopPropagation();
+    strip.classList.toggle('open');
+    labelMore();
+  };
+  more.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  row.appendChild(more);
+  labelMore();
+
+  // Row 2 (only visible while open): every preset, plus the custom-tag entry.
+  var presets = document.createElement('div');
+  presets.className = 'tag-presets';
+  strip.appendChild(presets);
+  // One row per group, so the grouping is what the reader actually sees.
+  NOTE_TAG_ROWS.forEach(function (group) {
+    var g = document.createElement('div');
+    g.className = 'tag-group';
+    presets.appendChild(g);
+    group.forEach(function (t) { chip(t, false, g); });
+  });
+
+  var add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'tag-add';
+  add.textContent = '✎ own';
+  add.title = 'Add your own short tag';
+  add.onclick = function (e) {
+    e.stopPropagation();
+    var inp = document.createElement('input');
+    inp.className = 'tag-input';
+    inp.maxLength = TAG_MAX;
+    inp.placeholder = 'short tag…';
+    function commit() {
+      var v = inp.value.trim().slice(0, TAG_MAX);
+      inp.onblur = null;
+      if (v && getTags(ci, bidx).indexOf(v) === -1) {
+        var arr = getTags(ci, bidx);
+        arr.push(v);
+        setTags(ci, bidx, arr);
+      }
+      syncTagStrip(wrap, ci, bidx, true);
+    }
+    inp.onkeydown = function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); inp.onblur = null; syncTagStrip(wrap, ci, bidx, true); }
+    };
+    inp.onblur = commit;
+    inp.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    addRow.replaceChild(inp, add);
+    inp.focus();
+  };
+  add.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  var addRow = document.createElement('div');
+  addRow.className = 'tag-group tag-own-row';
+  addRow.appendChild(add);
+  presets.appendChild(addRow);
+
+  if (!old) {
+    // Above the paragraph text but below the AI bar, matching where a
+    // generated card lands, so a marked card reads bar / tags / text.
+    var bar = wrap.querySelector(':scope > .para-ai-bar');
+    if (bar && bar.nextSibling) wrap.insertBefore(strip, bar.nextSibling);
+    else if (bar) wrap.appendChild(strip);
+    else wrap.insertBefore(strip, wrap.firstChild);
+  }
+  return strip;
+}
+
 // ── Para highlights (whole paragraph) ────────────────────────────────────────
 // Toggled by clicking the #N badge on a paragraph.
 function toggleParaHighlight(ci, bidx, wrap) {
@@ -2779,6 +3068,9 @@ function toggleParaHighlight(ci, bidx, wrap) {
     }
   }
   saveBookData(d);
+  // Marking is what earns a card its tag strip; unmarking takes it away again
+  // (the tags stay in storage, so re-marking brings them straight back).
+  syncTagStrip(wrap, ci, bidx);
   if (!document.getElementById('favs-panel').hidden) buildFavsList();
 }
 
@@ -2789,6 +3081,16 @@ function applyParaHighlights(inner, ci) {
     var w = inner.querySelector('[data-bidx="' + bidx + '"]');
     if (w) w.classList.add('para-hl');
   });
+  // The bookmark also earns a strip, and it may sit on a card that is not a
+  // favourite, so it is picked up separately from the paraHl list.
+  if (d.bookmark && d.bookmark.chIdx === ci && typeof d.bookmark.bidx === 'number') {
+    var bw = inner.querySelector('[data-bidx="' + d.bookmark.bidx + '"]');
+    if (bw && arr.indexOf(d.bookmark.bidx) === -1) syncTagStrip(bw, ci, d.bookmark.bidx);
+  }
+  arr.forEach(function (bidx) {
+    var w = inner.querySelector('[data-bidx="' + bidx + '"]');
+    if (w) syncTagStrip(w, ci, bidx);
+  });
 }
 
 // Controls layered on a card — its AI bar, action buttons, notes, generated
@@ -2796,7 +3098,7 @@ function applyParaHighlights(inner, ci) {
 // the long-press menu should fire when the pointer landed on one of those.
 function isTapExempt(t) {
   return !!(t.closest('.para-actions') || t.closest('.note-area') || t.closest('.llm-card') ||
-            t.closest('mark') || t.closest('.para-ai-bar') ||
+            t.closest('mark') || t.closest('.para-ai-bar') || t.closest('.tag-strip') ||
             t.closest('.para-num'));
 }
 
@@ -3467,7 +3769,13 @@ function buildFavsList() {
     var bch = book.chapters[d.bookmark.chIdx];
     var bdiv = document.createElement('div');
     bdiv.className = 'fav-item fav-bookmark';
-    bdiv.innerHTML = '<div class="fav-ch">🔖 ' + escHtml((bch && bch.title) || ('Chapter ' + (d.bookmark.chIdx + 1))) + '</div>';
+    var btags = getTags(d.bookmark.chIdx, d.bookmark.bidx);
+    bdiv.innerHTML = '<div class="fav-ch">🔖 ' + escHtml((bch && bch.title) || ('Chapter ' + (d.bookmark.chIdx + 1))) + '</div>'
+      + (btags.length
+          ? '<div class="fav-tags">' + btags.map(function (t) {
+              return '<span>' + escHtml(t) + '</span>';
+            }).join('') + '</div>'
+          : '');
     bdiv.onclick = function () {
       if (window.innerWidth <= 680) closeSidebar();
       returnToBookmark();
@@ -3485,8 +3793,14 @@ function buildFavsList() {
     var chTitle = (ch && ch.title) || ('Chapter ' + (it.ci + 1));
     var div = document.createElement('div');
     div.className = 'fav-item';
+    var tags = getTags(it.ci, it.bidx);
     div.innerHTML = '<div class="fav-ch">' + escHtml(chTitle) + '</div>'
-      + (it.text ? '<div class="fav-text">' + escHtml(it.text) + '</div>' : '');
+      + (it.text ? '<div class="fav-text">' + escHtml(it.text) + '</div>' : '')
+      + (tags.length
+          ? '<div class="fav-tags">' + tags.map(function (t) {
+              return '<span>' + escHtml(t) + '</span>';
+            }).join('') + '</div>'
+          : '');
     div.onclick = function () {
       goChapter(it.ci);
       if (window.innerWidth <= 680) closeSidebar();
