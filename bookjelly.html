@@ -786,6 +786,12 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   background: color-mix(in srgb, var(--card) 45%, transparent);
 }
 #para-nav #para-mode-btn:hover { color: var(--text); background: var(--bg2); }
+/* Showing a span instead of the speaker icon: a number (or "→end") needs a
+   tighter, tabular face to stay centred in a 36px pill. */
+#para-nav #para-mode-btn.has-span {
+  font-size: 11.5px; font-weight: 700;
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+}
 #para-nav #para-mode-btn.tts {
   color: color-mix(in srgb, var(--tts) 70%, transparent); border-color: var(--tts);
   background: color-mix(in srgb, var(--tts) 16%, transparent);
@@ -3881,13 +3887,95 @@ function syncParaModeBtn() {
   var tts = (cfg.paraNavMode || 'focus') === 'tts';
   if (b) {
     b.classList.toggle('tts', tts);
-    b.textContent = tts ? '🔊' : '⦿';
-    b.title = tts ? '↑/↓ read aloud (click for focus-only)'
-                  : '↑/↓ jump & highlight (click to read aloud)';
+    // In TTS mode the button carries the span, so the reader can see how far
+    // one ▼ will read without opening anything. The speaker icon would leave
+    // no room for it, so the number replaces it and the colour still says
+    // which mode is active.
+    var span = ttsSpan();
+    b.classList.toggle('has-span', tts && span !== 1);
+    b.textContent = tts ? ttsSpanLabel(span) : '⦿';
+    b.title = tts
+      ? '↑/↓ read ' + (span === Infinity ? 'to the end of the chapter'
+          : span + (span === 1 ? ' card' : ' cards'))
+        + ' (click for focus-only, hold to change how many)'
+      : '↑/↓ jump & highlight (click to read aloud)';
   }
   var s = document.getElementById('cfg-paranav-sel');
   if (s) s.value = tts ? 'tts' : 'focus';
+  var sp = document.getElementById('cfg-ttsspan-sel');
+  if (sp) sp.value = (cfg.ttsSpan === 'end') ? 'end' : String(ttsSpan());
 }
+
+// Hold-to-open for a nav button: tap keeps working as it did, a 600ms press
+// (or a right-click) opens the menu instead and swallows the click that would
+// otherwise follow. Same gesture and timing as the card-text and AI-bar holds.
+function bindNavHold(btn, openMenu) {
+  if (!btn) return;
+  var st = { x: 0, y: 0 }, timer = null, long = false;
+  function cancel() { clearTimeout(timer); timer = null; }
+  btn.addEventListener('pointerdown', function (e) {
+    st = { x: e.clientX, y: e.clientY };
+    long = false;
+    cancel();
+    var hx = e.clientX, hy = e.clientY;
+    timer = setTimeout(function () {
+      long = true;
+      openMenu(hx - 20, hy - 20);
+      if (navigator.vibrate) navigator.vibrate(40);
+    }, 600);
+  });
+  btn.addEventListener('pointermove', function (e) {
+    if (Math.abs(e.clientX - st.x) > 8 || Math.abs(e.clientY - st.y) > 8) cancel();
+  });
+  btn.addEventListener('pointercancel', cancel);
+  btn.addEventListener('pointerleave', cancel);
+  btn.addEventListener('pointerup', cancel);
+  btn.addEventListener('contextmenu', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    cancel(); long = true;
+    openMenu(e.clientX - 20, e.clientY - 20);
+  });
+  btn.addEventListener('click', function (e) {
+    if (long) { long = false; e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+}
+
+// The span picker, opened by holding the mode button while in TTS mode.
+function showTtsSpanMenu(x, y) {
+  var m = document.getElementById('para-ctx-menu');
+  m.innerHTML = '';
+  var cur = ttsSpan();
+  TTS_SPAN_CHOICES.forEach(function (n) {
+    var b = document.createElement('button');
+    b.textContent = (n === cur ? '✓ ' : '') +
+      (n === Infinity ? 'Read to chapter end'
+        : 'Read ' + n + (n === 1 ? ' card' : ' cards'));
+    b.onclick = function (e) { e.stopPropagation(); hideParaCtxMenu(); setTtsSpan(n); };
+    m.appendChild(b);
+  });
+  m.style.display = 'flex';
+  var w = 190, h = 290;
+  m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
+}
+
+// How many cards one ▲/▼ move reads in TTS mode. Set by holding the mode
+// button, shown on its face, and persisted like every other nav preference.
+// Infinity ("→end") reads to the end of the chapter.
+var TTS_SPAN_CHOICES = [1, 2, 3, 4, 5, 10, Infinity];
+function ttsSpan() {
+  var n = cfg.ttsSpan;
+  if (n === 'end') return Infinity;
+  n = parseInt(n, 10);
+  return (n && n > 0) ? n : 1;
+}
+// Stored as 'end' rather than Infinity, which does not survive JSON.
+function setTtsSpan(n) {
+  cfg.ttsSpan = (n === Infinity) ? 'end' : n;
+  saveCfg();
+  syncParaModeBtn();
+}
+function ttsSpanLabel(n) { return n === Infinity ? '→end' : String(n); }
 
 function paraNavGo(dir) {
   var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
@@ -3918,7 +4006,9 @@ function goToWrap(target, silent) {
     saveLastPos(lastActiveCi, lastActiveBidx);
     scrollElToTop(target, true);
     target.classList.remove('para-spoke');
-    startParaChainTts(target, 0);
+    // The span is a count of cards, and this one is the first of them.
+    var span = ttsSpan();
+    startParaChainTts(target, span === Infinity ? Infinity : span - 1);
   } else {
     // Focus-only navigation must never interrupt speech: if something is being
     // read, let it keep going and just move the selection independently.
@@ -4518,6 +4608,14 @@ function buildSettings() {
     function () { syncParaModeBtn(); });
   navSel.id = 'cfg-paranav-sel';
   row('↑/↓ button action', navSel);
+  // The same value the mode button's long-press sets; stored as 'end' rather
+  // than Infinity so it survives JSON.
+  var spanSel = sel('ttsSpan', [
+    ['1', '1 card'], ['2', '2 cards'], ['3', '3 cards'], ['4', '4 cards'],
+    ['5', '5 cards'], ['10', '10 cards'], ['end', 'To chapter end'],
+  ], '1', function () { syncParaModeBtn(); });
+  spanSel.id = 'cfg-ttsspan-sel';
+  row('Cards per ↓ (TTS)', spanSel);
   syncParaModeBtn();
   row('Card columns', sel('cardCols', [
     ['auto', 'Auto (fit width)'], ['1', '1 column'], ['2', '2 columns'], ['3', '3 columns'],
@@ -4703,6 +4801,17 @@ document.addEventListener('DOMContentLoaded', function () {
     saveCfg();
     syncParaModeBtn();
   };
+  // Holding the mode button sets how many cards one ▼ reads. Only meaningful
+  // in TTS mode, so in focus mode the hold turns TTS on instead of opening a
+  // menu about a setting that would not apply yet.
+  bindNavHold(modeBtn, function (x, y) {
+    if ((cfg.paraNavMode || 'focus') !== 'tts') {
+      cfg.paraNavMode = 'tts';
+      saveCfg();
+      syncParaModeBtn();
+    }
+    showTtsSpanMenu(x, y);
+  });
   syncParaModeBtn();
   document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
   // The two s+t buttons differ only in where their run starts: • acts on the
@@ -4748,11 +4857,25 @@ document.addEventListener('DOMContentLoaded', function () {
   bindShoBtn('para-sho-cur-btn', 0, 'THIS card');
   bindShoBtn('para-sho-btn', 1, 'the NEXT card');
 
-  // ▼: next paragraph. Multi-paragraph TTS now lives on a long-press of the
-  // card text itself, so the chain starts from the card the reader is touching.
+  // ▼: next paragraph on a tap. Holding it opens the multi-card TTS menu for
+  // a one-off run, which is also available by holding the card text — but the
+  // nav button is where the hand already is when reading with ▼.
   var dnBtn = document.getElementById('para-dn-btn');
   dnBtn.onclick = function () { paraNavGo(1); };
-  dnBtn.title = 'Next paragraph';
+  dnBtn.title = 'Next paragraph — hold to read several aloud';
+  bindNavHold(dnBtn, function (x, y) {
+    // Start from the card ▼ would move to, so the menu reads as "from here
+    // onward" exactly like pressing ▼ would.
+    var arr = proseWraps();
+    if (!arr.length) return;
+    var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
+    if (idx === -1) {
+      var vis = getVisibleWrap(arr);
+      idx = vis ? arr.indexOf(vis) : -1;
+    }
+    var from = arr[idx === -1 ? 0 : Math.min(idx + 1, arr.length - 1)];
+    showTtsCountMenu(x, y, from);
+  });
 
   // ── Sidebar tabs ──
   var SIDEBAR_TABS = [
