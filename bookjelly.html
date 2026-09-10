@@ -1915,6 +1915,23 @@ function buildCard(opts) {
   var textShownAt = 0;
   var CLICK_GUARD_MS = 400;
 
+  // Start TTS on this card's text and keep the accent + italic styling tied to
+  // what is actually playing: it goes on when speech starts and comes off when
+  // that speech settles, success or failure. The generation guard keeps a run
+  // that was already stopped (and possibly restarted) from stripping the
+  // styling belonging to whatever is playing now.
+  function startCardTts(text) {
+    stopAllTts();
+    var gen = ttsGen;
+    card.classList.add('tts-initiated'); ttsOn = true;
+    _cardTtsOff.push(function () { ttsOn = false; });
+    var done = function () {
+      if (gen !== ttsGen) return;
+      card.classList.remove('tts-initiated'); ttsOn = false;
+    };
+    ttsSpeak(text).then(done, done);
+  }
+
   // Pull the (#N) citations the model wrote, in first-mention order.
   function renderRefs(text) {
     refsEl.innerHTML = '';
@@ -2017,6 +2034,9 @@ function buildCard(opts) {
   function run(k, onDone, fromPnum) {
     var t = cardTask(k);
     var tab = ensureTab(k);
+    // The body text is about to be replaced, so speech started on the old text
+    // no longer describes what is on screen — stop it and drop its styling.
+    if (ttsOn) stopAllTts();
     // A continuation appends to what is already there, so the tab ends up
     // holding the whole chapter across however many passes it took. A fresh
     // run (or a regenerate) starts clean.
@@ -2140,10 +2160,7 @@ function buildCard(opts) {
     if (Date.now() - textShownAt < CLICK_GUARD_MS) return;
     var txt = activeKey && tabs[activeKey] && tabs[activeKey].text;
     if (!txt) return;
-    stopAllTts();
-    card.classList.add('tts-initiated'); ttsOn = true;
-    _cardTtsOff.push(function () { ttsOn = false; });
-    ttsSpeak(txt).catch(function () {});
+    startCardTts(txt);
   };
 
   card.__runTask = run;
@@ -2152,12 +2169,7 @@ function buildCard(opts) {
   card.__tabClip = function (k) { return tabs[k] && tabs[k].clip; };
   // Speak text as if the user had clicked the card body, so the highlight
   // state matches what is actually playing.
-  card.__speak = function (text) {
-    stopAllTts();
-    card.classList.add('tts-initiated'); ttsOn = true;
-    _cardTtsOff.push(function () { ttsOn = false; });
-    ttsSpeak(text).catch(function () {});
-  };
+  card.__speak = function (text) { startCardTts(text); };
   if (opts.initial) run(opts.initial);
   return card;
 }
