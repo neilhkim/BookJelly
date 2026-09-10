@@ -292,17 +292,6 @@ body.multi-col #content-inner > .para-wrap.para-focused {
   0%, 100% { background: color-mix(in srgb, var(--tts) 22%, transparent); }
   50% { background: color-mix(in srgb, var(--tts) 35%, transparent); }
 }
-/* ── Read-by-eye state ── */
-.para-wrap.para-read {
-  opacity: .58;
-  border-left: 3px solid var(--read);
-  padding-left: 8px;
-  background: color-mix(in srgb, var(--read) 9%, transparent);
-  border-radius: 0 5px 5px 0;
-}
-.para-wrap.para-read:hover { opacity: .85; }
-.para-wrap.speaking.para-read { opacity: 1; border-left-color: var(--tts); }
-
 /* ── Para AI bar (always-visible, top of each paragraph) ── */
 .para-ai-bar {
   display: flex; gap: 5px; align-items: center; flex-wrap: wrap;
@@ -398,24 +387,6 @@ body.multi-col #content-inner > .para-wrap.para-focused {
 }
 #para-back-float:hover { background: var(--fav); color: var(--bg); }
 
-/* read-check button — bottom-right of the paragraph */
-.read-check-btn {
-  position: absolute; bottom: 4px; right: 4px;
-  width: 28px; height: 28px; padding: 0;
-  font-size: 14px; border-radius: 50%;
-  border: 2px solid var(--read); color: var(--read);
-  opacity: .55;
-  transition: opacity .15s, color .15s, background .15s, border-color .15s, transform .1s;
-  display: flex; align-items: center; justify-content: center;
-  z-index: 5; cursor: pointer; background: color-mix(in srgb, var(--read) 12%, var(--bg2));
-  line-height: 1; min-height: unset; font-weight: 700;
-}
-.para-wrap:hover .read-check-btn { opacity: 1; transform: scale(1.1); }
-.read-check-btn:hover { color: var(--bg); background: var(--read); border-color: var(--read); }
-.para-wrap.para-read .read-check-btn {
-  opacity: 1; color: #fff; border-color: var(--read);
-  background: var(--read);
-}
 .para-wrap.para-hl {
   border-left: 3px solid var(--fav); padding-left: 8px;
   background: color-mix(in srgb, var(--fav) 10%, transparent);
@@ -428,7 +399,6 @@ body.multi-col #content-inner > .para-wrap.para-focused {
   border-radius: 0 5px 5px 0;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
 }
-.para-wrap.para-focused.para-read { opacity: 1; }
 .para-wrap.tts-initiated {
   border-left: 3px solid color-mix(in srgb, var(--tts) 60%, transparent);
   padding-left: 8px;
@@ -2521,32 +2491,6 @@ function returnToBookmark() {
   }, 80);
 }
 
-// ── Read state ────────────────────────────────────────────────────────────────
-function markRead(ci, bidx, wrap) {
-  var d = getBookData();
-  if (!d.read) d.read = {};
-  if (!d.read[ci]) d.read[ci] = [];
-  if (d.read[ci].indexOf(bidx) === -1) d.read[ci].push(bidx);
-  saveBookData(d);
-  wrap.classList.add('para-read');
-  saveLastPos(ci, bidx);
-}
-function unmarkRead(ci, bidx, wrap) {
-  var d = getBookData();
-  if (!d.read || !d.read[ci]) return;
-  var idx = d.read[ci].indexOf(bidx);
-  if (idx !== -1) { d.read[ci].splice(idx, 1); saveBookData(d); }
-  wrap.classList.remove('para-read');
-}
-function applyRead(inner, ci) {
-  var d = getBookData();
-  var arr = (d.read || {})[ci] || [];
-  arr.forEach(function (bidx) {
-    var w = inner.querySelector('[data-bidx="' + bidx + '"]');
-    if (w) w.classList.add('para-read');
-  });
-}
-
 // ── Highlights ────────────────────────────────────────────────────────────────
 function markText(container, searchText) {
   if (!searchText) return;
@@ -2666,7 +2610,7 @@ function applyParaHighlights(inner, ci) {
 // the long-press menu should fire when the pointer landed on one of those.
 function isTapExempt(t) {
   return !!(t.closest('.para-actions') || t.closest('.note-area') || t.closest('.llm-card') ||
-            t.closest('mark') || t.closest('.read-check-btn') || t.closest('.para-ai-bar') ||
+            t.closest('mark') || t.closest('.para-ai-bar') ||
             t.closest('.para-num'));
 }
 
@@ -3266,27 +3210,6 @@ function goChapter(i, skipScrollReset) {
 
           attachNote(wrap, i, currentBidx, noteBtn);
         }
-
-        // ── Eye-read check button (bottom-right) ──────────────────────────
-        var readBtn = document.createElement('button');
-        readBtn.className = 'read-check-btn';
-        readBtn.title = 'Mark as read by eye (Enter)';
-        readBtn.textContent = '✓';
-        (function (capturedReadBtn, capturedWrap2, capturedCi, capturedBidx2) {
-          capturedReadBtn.onclick = function (e) {
-            e.stopPropagation();
-            lastActiveWrap = capturedWrap2;
-            lastActiveCi = capturedCi;
-            lastActiveBidx = capturedBidx2;
-            updateParaNav();
-            if (capturedWrap2.classList.contains('para-read')) {
-              unmarkRead(capturedCi, capturedBidx2, capturedWrap2);
-            } else {
-              markRead(capturedCi, capturedBidx2, capturedWrap2);
-            }
-          };
-        })(readBtn, wrap, i, currentBidx);
-        wrap.appendChild(readBtn);
       }
       inner.appendChild(wrap);
     });
@@ -3297,7 +3220,6 @@ function goChapter(i, skipScrollReset) {
 
   applyHighlights(inner, i);
   applyParaHighlights(inner, i);
-  applyRead(inner, i);
   updateColumnLayout();
   if (!skipScrollReset) document.getElementById('chapter-content').scrollTop = 0;
   buildNav();
@@ -4364,17 +4286,6 @@ document.addEventListener('DOMContentLoaded', function () {
       if (biPanel && !biPanel.hidden) { biPanel.hidden = true; return; }
       var stopBtn = document.getElementById('tts-stop-btn');
       if (stopBtn) stopBtn.onclick();
-      return;
-    }
-
-    // Enter — toggle eye-read on last active paragraph
-    if (e.key === 'Enter' && lastActiveWrap) {
-      e.preventDefault();
-      if (lastActiveWrap.classList.contains('para-read')) {
-        unmarkRead(lastActiveCi, lastActiveBidx, lastActiveWrap);
-      } else {
-        markRead(lastActiveCi, lastActiveBidx, lastActiveWrap);
-      }
       return;
     }
 
