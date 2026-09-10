@@ -2869,14 +2869,20 @@ function attachNote(wrap, ci, bidx, noteBtn) {
 // 'agree' and 'disagree' end up at opposite ends of that gradient, which is
 // the point: the two tags most easily confused for one another are never
 // neighbours.
+// Every preset must read as a complete note on its own, because tapping one
+// writes exactly its own words and nothing else. That rules out anything with
+// a dangling object ("connects to" — connects to WHAT?): a tag that only makes
+// sense once you add the missing half is a custom tag, not a preset.
 var NOTE_TAG_ROWS = [
   // How it struck me — and 'agree' belongs here, as assent is a positive
   // reaction, which also puts it as far as possible from 'disagree' below.
   ['agree', 'impressive', 'insightful', 'surprising', 'learned something new'],
   // Why it is worth keeping.
   ['important', 'useful', 'key argument', 'quote-worthy'],
-  // What to do about it later.
-  ['remember', 'revisit', 'look up', 'todo', 'connects to'],
+  // What to do about it later. 'ties in' says this passage links up with
+  // something else already read, which stands alone; naming the other end of
+  // the link is what the custom tag is for.
+  ['remember', 'revisit', 'look up', 'todo', 'ties in'],
   // It did not land — the fault may be mine.
   ['unclear', 'confusing'],
   // Doubt hardening into dissent, at the opposite end from 'agree'.
@@ -3000,8 +3006,8 @@ function syncTagStrip(wrap, ci, bidx, keepOpen) {
   var add = document.createElement('button');
   add.type = 'button';
   add.className = 'tag-add';
-  add.textContent = '✎ own';
-  add.title = 'Add your own short tag';
+  add.textContent = '✎ own words';
+  add.title = 'Write your own short tag — e.g. what this ties in with';
   add.onclick = function (e) {
     e.stopPropagation();
     var inp = document.createElement('input');
