@@ -269,17 +269,6 @@ body.multi-col #content-inner > .para-wrap.para-focused {
 
 /* ── Para actions ── */
 .para-wrap { position: relative; }
-.para-actions {
-  display: flex; gap: 4px; padding: 2px 0 4px;
-  opacity: 0.35; transition: opacity .15s;
-}
-.para-wrap:hover .para-actions,
-.para-wrap:focus-within .para-actions { opacity: 1; }
-.para-actions button {
-  font-size: 11px; padding: 2px 8px; border-radius: 5px; color: var(--faint); min-height: unset;
-}
-.para-actions button:hover { color: var(--accent); border-color: var(--accent-dim); }
-.para-actions button.has-note { color: var(--fav); border-color: var(--fav); }
 .para-wrap.prose { cursor: pointer; }
 .para-wrap.speaking {
   border-left: 4px solid var(--tts); padding-left: 8px;
@@ -515,10 +504,11 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
   padding: 8px 10px;
 }
 .note-area.show { display: block; }
-/* Notes are off by default (Settings ▸ Display ▸ Notes): hide both the 📝 Note
-   hover button and any already-written note body. The notes themselves are
-   untouched in storage — flipping the setting back brings them straight back. */
-body.hide-notes .para-actions,
+/* Notes are off by default (Settings ▸ Display ▸ Notes): hide any note body
+   already written. The notes themselves are untouched in storage — flipping
+   the setting back brings them straight back. Tags are not covered by this:
+   they are a one-tap verdict on a card the reader already marked, so they stay
+   visible whatever the free-text notes setting says. */
 body.hide-notes .note-area { display: none !important; }
 .note-ta {
   width: 100%; font: 13px/1.6 inherit; color: var(--text);
@@ -537,8 +527,6 @@ body.hide-notes .note-area { display: none !important; }
   border-radius: 0 7px 7px 0;
   background: color-mix(in srgb, var(--fav) 7%, var(--bg2));
 }
-/* Hidden with the rest of the note furniture by Settings ▸ Display ▸ Notes. */
-body.hide-notes .tag-strip { display: none !important; }
 .tag-strip button {
   font-size: 10.5px; line-height: 1; padding: 4px 7px;
   border-radius: 999px; cursor: pointer;
@@ -2826,7 +2814,7 @@ function addHighlight(ci, text) {
 }
 
 // ── Notes ─────────────────────────────────────────────────────────────────────
-function attachNote(wrap, ci, bidx, noteBtn) {
+function attachNote(wrap, ci, bidx) {
   var d = getBookData();
   var noteText = ((d.notes || {})[ci + '-' + bidx]) || '';
   var area = document.createElement('div');
@@ -2843,16 +2831,23 @@ function attachNote(wrap, ci, bidx, noteBtn) {
     if (ta.value.trim()) d2.notes[k] = ta.value;
     else delete d2.notes[k];
     saveBookData(d2);
-    noteBtn.classList.toggle('has-note', !!ta.value.trim());
   };
   ta.onkeydown = function (e) { e.stopPropagation(); };
   area.appendChild(ta);
-  wrap.appendChild(area);
-  if (noteText) noteBtn.classList.add('has-note');
-  noteBtn.onclick = function () {
-    area.classList.toggle('show');
-    if (area.classList.contains('show')) ta.focus();
+  // At the top of the card, below the AI bar — the same slot a tag strip and a
+  // generated card land in, so a note reads as part of the card's header
+  // rather than as something trailing off the end of the prose.
+  var bar = wrap.querySelector(':scope > .para-ai-bar');
+  if (bar && bar.nextSibling) wrap.insertBefore(area, bar.nextSibling);
+  else if (bar) wrap.appendChild(area);
+  else wrap.insertBefore(area, wrap.firstChild);
+  // The card's #N menu is the only way in now, so the toggle lives on the wrap
+  // rather than on a button of its own.
+  wrap.__toggleNote = function () {
+    area.classList.add('show');
+    ta.focus();
   };
+  wrap.__hasNote = function () { return !!ta.value.trim(); };
 }
 
 // ── Note tags ────────────────────────────────────────────────────────────────
@@ -3108,7 +3103,7 @@ function applyParaHighlights(inner, ci) {
 // cards, highlights — own their own clicks. Neither the tap-to-read gesture nor
 // the long-press menu should fire when the pointer landed on one of those.
 function isTapExempt(t) {
-  return !!(t.closest('.para-actions') || t.closest('.note-area') || t.closest('.llm-card') ||
+  return !!(t.closest('.note-area') || t.closest('.llm-card') ||
             t.closest('mark') || t.closest('.para-ai-bar') || t.closest('.tag-strip') ||
             t.closest('.para-num'));
 }
@@ -3129,6 +3124,10 @@ function showCardNumMenu(x, y, wrap, ci, bidx) {
   item(isFav ? '★ Remove favorite' : '☆ Favorite', function () { toggleParaHighlight(ci, bidx, wrap); });
   item('🔖 Bookmark (save place)', function () { saveBookmarkAt(ci, bidx); });
   item('◉ Focus this card', function () { goToWrap(wrap, true); });
+  // Notes have no button of their own on the card; this is the way in.
+  if (wrap.__toggleNote) {
+    item(wrap.__hasNote() ? '📝 Edit note' : '📝 Add note', function () { wrap.__toggleNote(); });
+  }
 
   // Multi-card TTS lives here rather than on a hold of the prose itself. The
   // prose gesture fought the browser's own text selection for the same press,
@@ -3157,8 +3156,8 @@ function showCardNumMenu(x, y, wrap, ci, bidx) {
   });
 
   m.style.display = 'flex';
-  // Taller now that the read-aloud run lives here too.
-  var w = 190, h = 360;
+  // Taller now that the read-aloud run and the note entry live here too.
+  var w = 190, h = 400;
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
   m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
 }
@@ -3478,7 +3477,7 @@ function goChapter(i, skipScrollReset) {
         var numEl = document.createElement('span');
         numEl.className = 'para-num';
         numEl.textContent = '#' + currentPnum;
-        numEl.title = 'Card ' + currentPnum + ' — tap to focus, hold for favorite / bookmark';
+        numEl.title = 'Card ' + currentPnum + ' — tap to focus, hold for note / favorite / bookmark';
         bindCardNum(numEl, wrap, i, currentBidx);
         aiBar.appendChild(numEl);
 
@@ -3667,23 +3666,14 @@ function goChapter(i, skipScrollReset) {
           var soloNum = document.createElement('span');
           soloNum.className = 'para-num para-num-solo';
           soloNum.textContent = '#' + currentPnum;
-          soloNum.title = 'Card ' + currentPnum + ' — tap to focus, hold for favorite / bookmark';
+          soloNum.title = 'Card ' + currentPnum + ' — tap to focus, hold for note / favorite / bookmark';
           bindCardNum(soloNum, wrap, i, currentBidx);
           wrap.insertBefore(soloNum, wrap.firstChild);
         }
 
-        // ── Hover actions (Note only) ───────────────────────────────────────
-        if (isSubstantial) {
-          var actions = document.createElement('div');
-          actions.className = 'para-actions';
-
-          var noteBtn = document.createElement('button');
-          noteBtn.textContent = '📝 Note';
-          actions.appendChild(noteBtn);
-          wrap.insertBefore(actions, wrap.firstChild);
-
-          attachNote(wrap, i, currentBidx, noteBtn);
-        }
+        // Notes are opened from the card's #N menu, not from a button of
+        // their own at the end of the card.
+        if (isSubstantial) attachNote(wrap, i, currentBidx);
       }
       inner.appendChild(wrap);
     });
