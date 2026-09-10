@@ -747,8 +747,10 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   box-shadow: var(--sh);
   display: flex; align-items: center; justify-content: center;
   touch-action: manipulation;
-  /* A long-press on ▼ starts multi-paragraph TTS; without this the browser
-     also selects the glyph, leaving a meaningless highlighted triangle. */
+  /* These are controls, not text: a hold on ▼ or on the mode button opens a
+     menu, and without this the browser would also select the glyph and leave a
+     meaningless highlighted triangle behind. The prose itself is deliberately
+     NOT covered by this — selecting a word there is a feature. */
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 #para-nav button:hover:not(:disabled) { background: var(--bg2); border-color: var(--accent-dim); }
@@ -3131,8 +3133,35 @@ function showCardNumMenu(x, y, wrap, ci, bidx) {
   item('🔖 Bookmark (save place)', function () { saveBookmarkAt(ci, bidx); });
   item('◉ Focus this card', function () { goToWrap(wrap, true); });
 
+  // Multi-card TTS lives here rather than on a hold of the prose itself. The
+  // prose gesture fought the browser's own text selection for the same press,
+  // and no amount of arbitration made that reliable — so reading a run of
+  // cards is now an action on the card's own control, matching how the AI-bar
+  // buttons already hold-to-span, and a hold on the text goes back to
+  // selecting a word.
+  m.appendChild(document.createElement('hr'));
+  function ttsItem(label, remaining) {
+    item(label, function () {
+      paraFocusDetached = false;
+      clearParaFocus();
+      lastActiveWrap = wrap;
+      lastActiveCi = ci;
+      lastActiveBidx = bidx;
+      updateParaNav();
+      saveLastPos(ci, bidx);
+      wrap.classList.remove('para-spoke');
+      startParaChainTts(wrap, remaining);
+    });
+  }
+  TTS_SPAN_CHOICES.forEach(function (n) {
+    ttsItem(n === Infinity ? '🔊 Read to chapter end'
+              : '🔊 Read ' + n + (n === 1 ? ' card' : ' cards'),
+            n === Infinity ? Infinity : n - 1);
+  });
+
   m.style.display = 'flex';
-  var w = 190, h = 130;
+  // Taller now that the read-aloud run lives here too.
+  var w = 190, h = 360;
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
   m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
 }
@@ -3177,9 +3206,9 @@ function hideParaCtxMenu() {
   if (m) m.style.display = 'none';
 }
 
-// Multi-paragraph TTS lives on a long-press (or right-click) of a card's own
-// text, so the chain always starts from the card under the finger rather than
-// from wherever the nav happened to be pointing.
+// Opened by holding ▼ (starting from the card ▼ would move to). The card's own
+// #N menu offers the same run starting from that card; neither is on the prose
+// itself, which keeps its hold for selecting a word.
 function showTtsCountMenu(x, y, wrap) {
   if (!wrap) return;
 
@@ -3404,47 +3433,20 @@ function goChapter(i, skipScrollReset) {
         // Track where the pointer went down so a drag (text selection or a
         // scroll flick) does not read as a tap and start TTS.
         var pStart = { x: 0, y: 0 };
-        // Long-press opens the TTS-count menu anchored on this card. It is
-        // armed on pointerdown and disarmed by anything meaning the reader was
-        // not holding still: movement, scrolling, or letting go early.
-        var pTimer = null, pLong = false;
+        // The prose deliberately has NO long-press of its own. A hold here used
+        // to open the TTS-count menu, which meant this gesture and the
+        // browser's own select-a-word raced for the same press: sometimes a
+        // menu, sometimes a selection, often both, and the stray selection was
+        // then awkward to clear. Multi-card TTS moved to the #N menu (and the
+        // ▼ hold), so a hold on the text is the browser's again — which is
+        // also what makes a one-step word lookup work.
 
         (function (capturedBlk, capturedWrap, capturedBidx) {
-          function cancelHold() { clearTimeout(pTimer); pTimer = null; }
-          // A scroll under the finger must not ripen into a long-press — that
-          // is what made an earlier attempt at this gesture fire by accident.
-          document.getElementById('chapter-content').addEventListener('scroll', cancelHold, { passive: true });
-
           capturedWrap.addEventListener('pointerdown', function (e) {
             pStart = { x: e.clientX, y: e.clientY };
-            pLong = false;
-            cancelHold();
-            if (isTapExempt(e.target)) return;
-            var hx = e.clientX, hy = e.clientY;
-            pTimer = setTimeout(function () {
-              pLong = true;
-              var sel = window.getSelection();
-              if (sel && sel.toString().trim().length > 1) return;
-              showTtsCountMenu(hx - 20, hy - 20, capturedWrap);
-              if (navigator.vibrate) navigator.vibrate(40);
-            }, 600);
-          });
-          capturedWrap.addEventListener('pointermove', function (e) {
-            if (Math.abs(e.clientX - pStart.x) > 8 || Math.abs(e.clientY - pStart.y) > 8) cancelHold();
-          });
-          capturedWrap.addEventListener('pointercancel', cancelHold);
-          capturedWrap.addEventListener('pointerleave', cancelHold);
-          capturedWrap.addEventListener('contextmenu', function (e) {
-            if (isTapExempt(e.target)) return;
-            e.preventDefault();
-            cancelHold();
-            pLong = true;
-            showTtsCountMenu(e.clientX - 20, e.clientY - 20, capturedWrap);
           });
           capturedWrap.addEventListener('pointerup', function (e) {
-            cancelHold();
-            // The hold already opened the menu; don't also read this card.
-            if (pLong) { pLong = false; return; }
+            // A drag is a selection or a scroll flick, never a tap.
             if (Math.abs(e.clientX - pStart.x) > 5 || Math.abs(e.clientY - pStart.y) > 5) return;
             if (isTapExempt(e.target)) return;
             var sel = window.getSelection();
@@ -3457,8 +3459,9 @@ function goChapter(i, skipScrollReset) {
               return;
             }
 
-            // Any other click starts TTS right away — reading by eye is
-            // tracked separately through the ✓ button.
+            // Any other tap starts TTS right away, on this card alone: the
+            // standing ▼ span is for arrow navigation, and a tap on a specific
+            // card means that card.
             paraFocusDetached = false;
             clearParaFocus();
             lastActiveWrap = capturedWrap;
