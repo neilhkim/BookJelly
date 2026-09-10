@@ -579,12 +579,9 @@ body.hide-notes .tag-strip { display: none !important; }
 }
 .tag-strip.open .tag-presets { display: flex; }
 .tag-strip .tag-group { display: flex; flex-wrap: wrap; gap: 4px; }
-/* The reader's own tag sits apart from the presets — it is a different kind
-   of thing, not one more option in the list. */
-.tag-strip .tag-own-row {
-  margin-top: 2px; padding-top: 6px;
-  border-top: 1px dashed color-mix(in srgb, var(--fav) 20%, transparent);
-}
+/* The reader's own words are one more way to tag, so the entry sits in the
+   preset menu at the same level as the presets — its own row, but no divider
+   and no extra spacing setting it apart. */
 .tag-strip .tag-add {
   color: var(--dim); border-style: dashed; font-weight: 600;
 }
@@ -3044,7 +3041,7 @@ function syncTagStrip(wrap, ci, bidx, keepOpen) {
   };
   add.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   var addRow = document.createElement('div');
-  addRow.className = 'tag-group tag-own-row';
+  addRow.className = 'tag-group';
   addRow.appendChild(add);
   presets.appendChild(addRow);
 
