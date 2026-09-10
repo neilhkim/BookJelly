@@ -1488,6 +1488,9 @@ var CARD_TASKS = [
   { k: 'tra', label: 'tra', title: 'Translate EN↔KR',  prompt: 'If the text is in English translate it to Korean. If it is in Korean translate it to English. Translate the whole text faithfully, matching the length of the original rather than condensing it. Plain prose, no preamble.' },
   { k: 'bul', label: 'bul', title: 'Bullets',          prompt: 'Summarize as 4-6 bullet points. Each bullet is one sentence. No preamble.' },
   { k: 'exa', label: 'exa', title: 'Key example',      prompt: 'Pick the single most important concrete example, illustration, case or anecdote in the text and lay it out in detail (100-180 words): what it is, the specifics, and the point it makes. Only if several examples are genuinely essential, cover up to three, each as its own short paragraph starting with a bolded-free short label and a colon. Do not summarize the whole text, and no preamble. If the text contains no example, say so in one sentence.' },
+  // Quote picker: pulls the passage's own words rather than rewriting them,
+  // so it stays a citation the reader can lift, not another summary.
+  { k: 'quo', label: 'quo', title: 'Key quote', noCite: true, prompt: 'Pick the single most important sentence or clause in the text and quote it VERBATIM, word for word from the text, wrapped in double quotation marks on its own line. Choose the line that best carries the central claim or the most striking phrasing. Do not paraphrase, shorten, stitch together separate sentences, or alter the wording in any way. Then on a new line add one short sentence (under 25 words) saying why it matters. No preamble, no paragraph numbers or citations of any kind.' },
   // ESL helper: picks out the hard vocabulary rather than restating the passage,
   // so it stays useful next to the summary tasks instead of duplicating them.
   { k: 'esl', label: 'esl', title: 'Hard words', noCite: true, prompt: 'You are helping an ESL (English as a second language) reader. Pick the 4-8 hardest words, phrasal verbs, idioms, or figurative expressions in the text — the ones a non-native speaker would most likely stumble on. Skip anything a basic learner already knows. List each on its own line as: the word or expression, an em dash, a plain-English meaning AS USED HERE (not a dictionary dump), and where helpful a short natural example sentence. If the text has no difficult vocabulary, say so in one sentence. No preamble, no citations or paragraph numbers.' },
@@ -1505,7 +1508,7 @@ function cardTask(k) {
 // Same button set everywhere a card appears — chapter summary, paragraph
 // card, "until/from here" cards — so the only difference is which task
 // (sum vs. fun) a card is opened with.
-var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa', 'int', 'par', 'nov'];
+var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa', 'quo', 'int', 'par', 'nov'];
 
 // Paragraph numbers shown to the user are 1-based positions among the prose
 // paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
@@ -3086,6 +3089,31 @@ function goChapter(i, skipScrollReset) {
         bindAiSpanHold(eslBtn2, wrap, 'esl', 'card-esl', 'cards', 'Hard words in');
         eslBtn2.title = 'Hard words in this card — hold to span several';
 
+        // Key quote: the passage's own best line, one tap from the bar.
+        var quoBtn2 = document.createElement('button');
+        quoBtn2.className = 'ai-sum-btn';
+        quoBtn2.textContent = 'quo';
+        quoBtn2.title = 'Most important quote in this paragraph';
+        (function (b2, w, capturedBidx) {
+          quoBtn2.onclick = function (e) {
+            e.stopPropagation();
+            var existing = w.querySelector('.card-quo');
+            if (existing) { existing.remove(); return; }
+            var c = buildCard({
+              getText: function () { return b2.textContent; },
+              ci: i, bidx: 'q' + capturedBidx, srcLabel: 'paragraph',
+              buttons: CARD_BUTTONS,
+              initial: 'quo', inline: true,
+            });
+            c.classList.add('card-quo');
+            var aiBarEl = w.querySelector('.para-ai-bar');
+            if (aiBarEl && aiBarEl.nextSibling) w.insertBefore(c, aiBarEl.nextSibling);
+            else w.insertBefore(c, w.firstChild);
+          };
+        })(blk, wrap, currentBidx);
+        bindAiSpanHold(quoBtn2, wrap, 'quo', 'card-quo', 'cards', 'Key quote from');
+        quoBtn2.title = 'Most important quote in this card — hold to span several';
+
         // Everything else: opens the card with no task run, so the reader
         // picks from the full set rather than paying for a summary first.
         var othBtn2 = document.createElement('button');
@@ -3197,6 +3225,7 @@ function goChapter(i, skipScrollReset) {
 
         if (isSubstantial) aiBar.appendChild(sumBtn2);
         if (isSubstantial) aiBar.appendChild(eslBtn2);
+        if (isSubstantial) aiBar.appendChild(quoBtn2);
         if (isSubstantial) aiBar.appendChild(othBtn2);
         aiBar.appendChild(untilBtn2);
         aiBar.appendChild(fromBtn2);
