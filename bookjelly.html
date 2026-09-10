@@ -1567,6 +1567,31 @@ function lastPnumOf(src) {
   while ((m = re.exec(src || ''))) last = parseInt(m[1], 10);
   return last;
 }
+// Focus the card an AI run took as input. A run over several paragraphs is
+// anchored at the LAST one it read, so the reader ends up where the generated
+// text ends rather than back at the top of the range. Single-card tasks carry
+// no [#N] markers in their source, so those fall back to the paragraph the
+// card itself hangs under.
+function focusAiSource(src, opts) {
+  var host = null;
+  var endNum = lastPnumOf(src);
+  if (endNum != null) host = wrapByParaNum(endNum);
+  if (!host && opts && opts.bidx != null) {
+    // bidx may be prefixed by the task that owns the card ('q12', 'e12', …);
+    // the paragraph's own bidx is the trailing digits.
+    var m = String(opts.bidx).match(/(\d+)(?!.*\d)/);
+    if (m) host = document.querySelector('#content-inner .para-wrap.prose[data-bidx="' + m[1] + '"]');
+  }
+  if (!host) return;
+  var ci = opts && opts.ci != null ? opts.ci : chIdx;
+  var bidx = parseInt(host.dataset.bidx, 10);
+  recordFocusJump(host);
+  // Same rule as focus-only navigation: if something is being read, moving the
+  // focus must not interrupt it or let the speech chain drag the focus back.
+  if (currentSpeakingWrap || ttsIsPaused) paraFocusDetached = true;
+  setParaFocus(host, ci, bidx);
+}
+
 function wrapByParaNum(n) {
   return document.querySelector('#content-inner .para-wrap.prose[data-pnum="' + n + '"]');
 }
@@ -1781,6 +1806,9 @@ function buildCard(opts) {
     }
     var clip = clipNumbered(src, SRC_BUDGET);
     src = clip.text;
+    // Move the reader to the end of what this run actually read, before the
+    // request goes out — the card lands there and the focus is already on it.
+    focusAiSource(src, opts);
     var startPnum = fromPnum;
     // Not anchored: |->s and s->| prepend an excerpt preamble, so the first
     // [#N] marker is not at position 0.
