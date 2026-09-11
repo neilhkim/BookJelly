@@ -650,6 +650,13 @@ body.ai-text-normal .ai-result { font-size: inherit; }
    when the nav moves left, order flips it to the right. */
 body.nav-left .card-head .card-fold { order: 2; }
 body.nav-left .card-head .card-tabs { order: 1; }
+/* Word count of the source paragraph: informational, not something to read
+   past the tabs, so it sits last and stays very quiet. */
+.card-wc {
+  flex: 0 0 auto; font-size: 10px; color: var(--faint);
+  opacity: .5; letter-spacing: .02em; user-select: none;
+}
+body.nav-left .card-head .card-wc { order: 0; }
 /* Range label on a multi-paragraph s+t card — says which paragraphs it covers,
    so it is never read as a summary of the one paragraph it sits under. */
 .span-badge {
@@ -1896,6 +1903,19 @@ function buildCard(opts) {
   };
   head.appendChild(foldBtn); head.appendChild(tabsEl);
 
+  // Approximate word count of the source text, far right in the header. It is
+  // there to gauge how long the passage is before reading or generating, so it
+  // stays deliberately faint; only per-paragraph cards get one, since a span or
+  // chapter card already says what it covers.
+  if (opts.srcLabel === 'paragraph') {
+    var wcEl = document.createElement('span');
+    wcEl.className = 'card-wc';
+    var words = String(opts.getText() || '').trim().split(/\s+/).filter(Boolean).length;
+    wcEl.textContent = words ? '~' + words + 'w' : '';
+    wcEl.title = 'About ' + words + ' words in this paragraph';
+    head.appendChild(wcEl);
+  }
+
   var bodyEl = document.createElement('div'); bodyEl.className = 'card-body';
   var actionsEl = document.createElement('div'); actionsEl.className = 'card-actions';
   var refsEl = document.createElement('div'); refsEl.className = 'card-refs'; refsEl.hidden = true;
@@ -2898,7 +2918,7 @@ var NOTE_TAG_ROWS = [
   // It did not land — the fault may be mine.
   ['unclear', 'confusing'],
   // Doubt hardening into dissent, at the opposite end from 'agree'.
-  ['questionable', 'weak', 'disagree'],
+  ['questionable', 'weak', 'straw man', 'disagree'],
 ];
 // Flat list of the same tags, for membership tests (preset vs. the reader's own).
 var NOTE_TAGS = NOTE_TAG_ROWS.reduce(function (a, r) { return a.concat(r); }, []);
