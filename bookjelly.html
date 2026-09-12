@@ -2223,12 +2223,14 @@ function scrollElToTop(el, smooth) {
 // to scrollElToTop, for reading down a card that is taller than the screen. A
 // card that already fits is left where it is rather than being pulled upward,
 // since scrolling a fully visible card would only lose context above it.
-function scrollElToBottom(el, smooth) {
+function scrollElToBottom(el, smooth, force) {
   var cc = document.getElementById('chapter-content');
   if (!cc || !el) return;
   var ccRect = cc.getBoundingClientRect();
   var elRect = el.getBoundingClientRect();
-  if (elRect.bottom <= ccRect.bottom - 8) return;
+  // 'force' is for the multi-card run, where the end of the generated card IS
+  // the thing to land on, whether or not it already happens to be visible.
+  if (!force && elRect.bottom <= ccRect.bottom - 8) return;
   var delta = elRect.bottom - ccRect.bottom;
   var top = Math.max(0, Math.min(cc.scrollHeight - cc.clientHeight, cc.scrollTop + delta + 10));
   if (smooth) fastScrollTo(cc, top, 120); else cc.scrollTop = top;
@@ -4189,7 +4191,6 @@ function shoSpanAndSpeak(n, offset) {
   lastActiveBidx = parseInt(lastWrap.dataset.bidx, 10);
   updateParaNav();
   saveLastPos(lastActiveCi, lastActiveBidx);
-  scrollElToTop(lastWrap, true);
 
   var key = 's' + fromNum + '-' + toNum;
   var existingCard = lastWrap.querySelector('.card-span[data-span="' + key + '"]');
@@ -4211,9 +4212,16 @@ function shoSpanAndSpeak(n, offset) {
     card.insertBefore(badge, card.firstChild);
     appendCardToWrap(card, lastWrap);
   }
+  // The generated card is appended inside the LAST input card, so the bottom of
+  // that wrap is the bottom of the summary. Land it on the bottom of the screen
+  // once the text is in — the run reads as one block ending at the eye line,
+  // instead of the input card's top being pinned and the answer falling off.
+  function landOnSummary() {
+    requestAnimationFrame(function () { scrollElToBottom(lastWrap, true, true); });
+  }
   var existing = card.__tabText('sho');
-  if (existing) { card.__showTask('sho'); card.__speak(existing); }
-  else card.__runTask('sho', card.__speak);
+  if (existing) { card.__showTask('sho'); landOnSummary(); card.__speak(existing); }
+  else card.__runTask('sho', function (out) { landOnSummary(); card.__speak(out); });
 }
 
 function showShoCountMenu(x, y, offset) {
