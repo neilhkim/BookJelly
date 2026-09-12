@@ -662,7 +662,14 @@ body.nav-left .card-head .card-wc { order: 0; }
 .span-badge {
   font-size: 11px; font-weight: 600; letter-spacing: .02em;
   color: var(--accent); margin-bottom: 6px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
+.span-back {
+  font-size: 11px; font-weight: 600; line-height: 1;
+  padding: 3px 8px; border-radius: 10px;
+  color: var(--accent); border: 1px solid var(--accent-dim); background: transparent;
+}
+.span-back:hover { background: var(--accent); color: var(--bg); }
 .llm-card.card-span { border-left: 3px solid var(--accent-dim); }
 .card-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 11px; }
 /* Only this row is inset, and only when the text column runs close enough to
@@ -1880,7 +1887,10 @@ function jumpToParaNum(n) {
 
 function buildCard(opts) {
   // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline, cites,
-  //         onContinue(taskKey, fromPnum) }
+  //         onContinue(taskKey, fromPnum), spanWrap }
+  // spanWrap: the card this (single-card) card belongs to. When set, every task
+  // button gains the same hold-to-span gesture the AI bar has, so any task —
+  // nov, exa, quo, … — can be run over a run of cards, not just smrz/esl/oth.
   // Every card is click-to-speak; the accent + italic styling appears only
   // while TTS is actually playing on that card. s+t additionally starts
   // speaking on its own, via __speak at its call site.
@@ -2169,6 +2179,14 @@ function buildCard(opts) {
       else { run(k); focusCardTop(); }
     };
     actionBtns[k] = b;
+    // A single-card card knows which card it sits on, so its task buttons can
+    // carry the same "hold for a multi-card run" gesture as the AI bar. Span
+    // cards are left alone: they already cover a range, and spanning a span
+    // from its own buttons would be ambiguous about where the new run starts.
+    if (opts.spanWrap) {
+      bindAiSpanHold(b, opts.spanWrap, k, 'card-' + k, 'cards', t.title);
+      b.title = t.title + ' — hold to run it over several cards';
+    }
     actionsEl.appendChild(b);
   });
 
@@ -3529,6 +3547,7 @@ function goChapter(i, skipScrollReset) {
               ci: i, bidx: capturedBidx, srcLabel: 'paragraph',
               buttons: CARD_BUTTONS,
               initial: 'sum', inline: true,
+              spanWrap: w,
             });
             c.classList.add('card-para');
             // Insert card above paragraph text, right after the ai-bar
@@ -3556,6 +3575,7 @@ function goChapter(i, skipScrollReset) {
               ci: i, bidx: 'e' + capturedBidx, srcLabel: 'paragraph',
               buttons: CARD_BUTTONS,
               initial: 'esl', inline: true,
+              spanWrap: w,
             });
             c.classList.add('card-esl');
             var aiBarEl = w.querySelector('.para-ai-bar');
@@ -3582,6 +3602,7 @@ function goChapter(i, skipScrollReset) {
               ci: i, bidx: 'o' + capturedBidx, srcLabel: 'paragraph',
               buttons: CARD_BUTTONS,
               inline: true,
+              spanWrap: w,
             });
             c.classList.add('card-oth');
             var aiBarEl = w.querySelector('.para-ai-bar');
@@ -4102,14 +4123,43 @@ function aiSpanFromWrap(startWrap, n, task, cls, label) {
   // is namespaced by task above, is what identifies it.
   card.classList.add('card-span');
   card.dataset.span = key;
-  var badge = document.createElement('div');
-  badge.className = 'span-badge';
-  badge.textContent = '#' + fromNum + ' – #' + toNum + ' (' + picked.length + ' cards)';
-  card.insertBefore(badge, card.firstChild);
+  card.insertBefore(spanBadge(fromNum, toNum, picked.length), card.firstChild);
   appendCardToWrap(card, lastWrap);
 
   var src = spanOpts.getText();
   if (task) card.__runTask(task, function () { placeCardAtCoverageEnd(card, task, src); });
+}
+
+// A span card sits at the END of the run it covers, which can be several
+// screens below where the reader pressed the button. Give it a way back: the
+// badge row carries a jump to the first card of the run, top-aligned, so the
+// origin reads from its beginning rather than being left mid-screen.
+function spanBadge(fromNum, toNum, count) {
+  var badge = document.createElement('div');
+  badge.className = 'span-badge';
+  var txt = document.createElement('span');
+  txt.textContent = '#' + fromNum + ' – #' + toNum + ' (' + count + ' cards)';
+  badge.appendChild(txt);
+  var back = document.createElement('button');
+  back.className = 'span-back';
+  back.textContent = '↩ #' + fromNum;
+  back.title = 'Back to card #' + fromNum + ', where this run was started';
+  back.onclick = function (e) {
+    e.stopPropagation();
+    var target = wrapByParaNum(fromNum);
+    if (!target) return;
+    // Record the spot being left so the go-to panel's "back" returns HERE, to
+    // the card carrying the output. Pushed directly rather than through
+    // recordFocusJump, whose "ignore a hop of one" rule (there to keep ▲/▼
+    // stepping out of the history) would silently drop a two-card span.
+    if (lastActiveWrap && lastActiveCi >= 0 && lastActiveWrap !== target) {
+      pushFocusHistory(lastActiveWrap, lastActiveCi, lastActiveBidx);
+    }
+    // setParaFocus top-aligns the card, so the origin reads from its beginning.
+    setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
+  };
+  badge.appendChild(back);
+  return badge;
 }
 
 // Shared long-press menu for the AI-bar buttons: pick how many cards the task
@@ -4119,7 +4169,7 @@ function showAiSpanMenu(x, y, startWrap, task, cls, label, verb) {
   m.innerHTML = '';
   [2, 3, 4, 5, 10].forEach(function (n) {
     var b = document.createElement('button');
-    b.textContent = verb + ' ' + n + ' cards';
+    b.textContent = verb + ' — ' + n + ' cards';
     b.onclick = function (e) {
       e.stopPropagation(); hideParaCtxMenu();
       aiSpanFromWrap(startWrap, n, task, cls, label);
@@ -4206,10 +4256,7 @@ function shoSpanAndSpeak(n, offset) {
     card = buildCard(spanOpts);
     card.classList.add('card-span');
     card.dataset.span = key;
-    var badge = document.createElement('div');
-    badge.className = 'span-badge';
-    badge.textContent = '#' + fromNum + ' – #' + toNum + ' (' + picked.length + ' cards)';
-    card.insertBefore(badge, card.firstChild);
+    card.insertBefore(spanBadge(fromNum, toNum, picked.length), card.firstChild);
     appendCardToWrap(card, lastWrap);
   }
   // The generated card is appended inside the LAST input card, so the bottom of
