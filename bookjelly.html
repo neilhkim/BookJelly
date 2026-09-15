@@ -651,11 +651,18 @@ body.ai-text-normal .ai-result { font-size: inherit; }
 body.nav-left .card-head .card-fold { order: 2; }
 body.nav-left .card-head .card-tabs { order: 1; }
 /* Word count of the source paragraph: informational, not something to read
-   past the tabs, so it sits last and stays very quiet. */
+   past the tabs, so it sits last and stays quiet — but quiet at var(--faint)
+   *and* opacity .5 on 10px text came out under a 2:1 contrast ratio, which
+   read as not being there at all. It now uses --dim at full opacity, which is
+   still clearly secondary to the tabs but is actually legible. */
 .card-wc {
-  flex: 0 0 auto; font-size: 10px; color: var(--faint);
-  opacity: .5; letter-spacing: .02em; user-select: none;
+  flex: 0 0 auto; font-size: 10.5px; color: var(--dim);
+  letter-spacing: .02em; user-select: none; white-space: nowrap;
+  padding-left: 2px; font-variant-numeric: tabular-nums;
 }
+/* The tabs row wraps when a card has many tasks; without this the count can
+   be carried onto a second line and end up under the fold button. */
+.card-head .card-tabs { margin-right: 2px; }
 body.nav-left .card-head .card-wc { order: 0; }
 /* Range label on a multi-paragraph s+t card — says which paragraphs it covers,
    so it is never read as a summary of the one paragraph it sits under. */
@@ -1974,7 +1981,10 @@ function buildCard(opts) {
   // there to gauge how long the passage is before reading or generating, so it
   // stays deliberately faint; only per-paragraph cards get one, since a span or
   // chapter card already says what it covers.
-  if (opts.srcLabel === 'paragraph') {
+  // A continuation card's srcLabel is rewritten to 'paragraph (from #12)', so
+  // an equality test drops the count on exactly the cards a long passage
+  // produces most. Match the prefix instead.
+  if (/^paragraph\b/.test(opts.srcLabel || '')) {
     var wcEl = document.createElement('span');
     wcEl.className = 'card-wc';
     var words = String(opts.getText() || '').trim().split(/\s+/).filter(Boolean).length;
