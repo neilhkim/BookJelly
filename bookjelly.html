@@ -1398,13 +1398,56 @@ function setLlmModel(p, v) {
 // did user.slice(0, 12000), so a long chapter lost its tail with no sign. The
 // budget is now explicit and cards clip on a paragraph boundary against it so
 // they can report where they stopped and offer to continue from there.
-var SRC_BUDGET = 12000;
+//
+// The budget is per-model: a 200K-context model can read a whole chapter in
+// one request, and a 1M-context one a whole part, so clipping them to 12000
+// characters would throw away the capability the user is paying for. Sizes
+// below are in characters of source text (~4 chars/token), deliberately well
+// under each window so system prompt, reply and history all still fit.
+//
+// ctx: input context window in tokens. out: a sane max_tokens for a reply.
+// cache: provider supports an explicit prompt-cache breakpoint on the source.
+var MODEL_CAPS = [
+  // Anthropic
+  { re: /^claude-(opus|sonnet|fable)/,    ctx: 1000000, src: 600000, out: 8000, cache: true },
+  { re: /^claude-3-5-haiku/,              ctx:  200000, src: 120000, out: 4000, cache: true },
+  // Any other Claude (haiku 4.5, 3-5-sonnet, a dated snapshot) — 200K is the
+  // smallest window Claude has shipped, so it is the safe assumption.
+  { re: /^claude-/,                       ctx:  200000, src: 120000, out: 8000, cache: true },
+  // Gemini
+  { re: /^gemini-(1\.5|2\.5|3)/,          ctx: 1000000, src: 600000, out: 8000 },
+  // OpenAI
+  { re: /^(gpt-4\.1|gpt-5|o[34])/,         ctx: 1000000, src: 400000, out: 8000 },
+  { re: /^gpt-4o/,                        ctx:  128000, src:  80000, out: 8000 },
+  // DeepSeek — 64K, the tightest of the four; a chapter often will not fit.
+  { re: /^deepseek/,                      ctx:   64000, src:  40000, out: 8000 },
+];
+// Fallback for an unrecognised or hand-typed model: assume nothing, keep the
+// old conservative budget rather than sending a request that 400s on length.
+var MODEL_CAPS_DEFAULT = { ctx: 16000, src: 12000, out: 900 };
+
+function modelCaps(model) {
+  model = String(model || '').toLowerCase();
+  for (var i = 0; i < MODEL_CAPS.length; i++) {
+    if (MODEL_CAPS[i].re.test(model)) return MODEL_CAPS[i];
+  }
+  return MODEL_CAPS_DEFAULT;
+}
+// Caps for whatever model is configured right now.
+function activeCaps() { return modelCaps(llmModelFor(llmProvider())); }
+// How much source text the configured model may carry in one request. The
+// user can override it downward in Settings, never above what the model holds.
+function srcBudget() {
+  var cap = activeCaps().src;
+  var want = parseInt(cfg.llmSrcBudget, 10);
+  return (want > 0 && want < cap) ? want : cap;
+}
 
 // Cut numbered source text at the last [#N] marker that fits the budget, so a
 // request never ends mid-paragraph. Returns the kept text plus the paragraph
 // number it stopped after and the first one it dropped, or null when it fits.
 function clipNumbered(src, budget) {
-  budget = budget || SRC_BUDGET;
+  budget = budget || srcBudget();
   if (src.length <= budget) return { text: src, clipped: false };
   var paras = src.split('\n\n');
   var kept = [], used = 0, i = 0;
@@ -1430,17 +1473,31 @@ async function llmComplete(system, user) {
   var key = llmKeyFor(p);
   if (!key) throw new Error('No API key for ' + p + ' — open Settings ⚙');
   var model = llmModelFor(p);
+  var caps = modelCaps(model);
+  // A reply is never longer than the source it summarises, so cap max_tokens
+  // by the input as well — a short card should not be allowed an 8000-token
+  // answer just because the model could produce one.
+  var maxOut = Math.max(900, Math.min(caps.out, Math.ceil(user.length / 4) + 500));
   var url, headers, body;
   if (p === 'anthropic') {
     url = LLM_DEFAULTS.anthropic.base;
     headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json',
                 'anthropic-dangerous-direct-browser-access': 'true' };
-    body = JSON.stringify({ model: model, max_tokens: 900, system: system,
-      messages: [{ role: 'user', content: user }] });
+    // Cache the source text when the model supports it: the same chapter goes
+    // out repeatedly under different task prompts (and again on a length
+    // retry), and a cache read costs a tenth of a fresh read. The breakpoint
+    // goes on the user block because the source is the large, stable part —
+    // the system prompt varies per task. Below the provider's minimum
+    // cacheable prefix this is simply ignored, so it is safe to always send.
+    var content = caps.cache
+      ? [{ type: 'text', text: user, cache_control: { type: 'ephemeral' } }]
+      : user;
+    body = JSON.stringify({ model: model, max_tokens: maxOut, system: system,
+      messages: [{ role: 'user', content: content }] });
   } else {
     url = cfg.llmBase || LLM_DEFAULTS[p].base;
     headers = { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
-    body = JSON.stringify({ model: model, max_tokens: 900,
+    body = JSON.stringify({ model: model, max_tokens: maxOut,
       messages: [{ role: 'system', content: system },
                  { role: 'user', content: user }] });
   }
@@ -2088,7 +2145,7 @@ function buildCard(opts) {
       }
       if (at > 0) src = rest.slice(at).join('\n\n');
     }
-    var clip = clipNumbered(src, SRC_BUDGET);
+    var clip = clipNumbered(src, srcBudget());
     src = clip.text;
     // Move the reader to the end of what this run actually read, before the
     // request goes out — the card lands there and the focus is already on it.
@@ -4553,7 +4610,7 @@ function buildSettings() {
     keyNote.textContent = have.length ? '(saved for: ' + have.join(', ') + ')' : '';
   }
   // model datalist so user can pick or type freely
-  var modelInp;
+  var modelInp, llmRefreshCapNote = function () {};
   (function(){
     var wrap = document.createElement('div'); wrap.style.display='contents';
     var input = document.createElement('input');
@@ -4566,8 +4623,8 @@ function buildSettings() {
     var dl = document.createElement('datalist'); dl.id = 'llm-models-list';
     [
       'gpt-4.1','gpt-4.1-mini','gpt-4.1-nano','gpt-4o','gpt-4o-mini','o3','o4-mini',
-      'claude-opus-4-5','claude-sonnet-4-5','claude-haiku-4-5',
-      'claude-3-5-sonnet-20241022','claude-3-5-haiku-20241022',
+      'claude-opus-5','claude-sonnet-5','claude-haiku-4-5',
+      'claude-opus-4-5','claude-sonnet-4-5',
       'gemini-2.5-pro','gemini-2.5-flash','gemini-2.0-flash','gemini-2.0-flash-lite',
       'deepseek-chat','deepseek-reasoner',
     ].forEach(function(m){ var o=document.createElement('option'); o.value=m; dl.appendChild(o); });
@@ -4575,6 +4632,25 @@ function buildSettings() {
     var d = document.createElement('div'); d.className='row';
     var l = document.createElement('label'); l.textContent='Model';
     d.appendChild(l); d.appendChild(wrap); panel.appendChild(d);
+    // Say plainly how much this model reads at once — the number moves by a
+    // factor of 50 across the list, and it decides whether a task covers a
+    // whole chapter or stops partway and offers to continue.
+    var capNote = document.createElement('span');
+    capNote.className = 'val';
+    capNote.style.cssText = 'font-size:11px;flex-basis:100%;opacity:.75';
+    d.appendChild(capNote);
+    function refreshCapNote() {
+      var m = input.value.trim() || input.placeholder;
+      var caps = modelCaps(m), b = srcBudget();
+      capNote.textContent = caps === MODEL_CAPS_DEFAULT
+        ? 'Unknown model — reading a conservative ~' + Math.round(b / 6) +
+          ' words per request. Pick a listed model for its full window.'
+        : 'Reads about ' + Math.round(b / 6).toLocaleString() + ' words per request' +
+          (caps.cache ? ', and caches the text so repeat tasks on the same card cost less.' : '.');
+    }
+    refreshCapNote();
+    input.addEventListener('input', refreshCapNote);
+    llmRefreshCapNote = refreshCapNote;
   })();
   var baseInp = inp('llmBase', 'https://api.openai.com/v1/chat/completions');
   row('Base URL', baseInp, 'cfg-llm-base');
@@ -4583,6 +4659,7 @@ function buildSettings() {
     keyInp.value = llmKeyFor(provSel.value);
     modelInp.value = llmModelFor(provSel.value);
     modelInp.placeholder = LLM_DEFAULTS[provSel.value].model;
+    llmRefreshCapNote();
     baseInp.placeholder = LLM_DEFAULTS[provSel.value].base;
     refreshKeyNote();
     updateViz();
