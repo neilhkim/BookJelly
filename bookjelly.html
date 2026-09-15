@@ -1037,6 +1037,36 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   #map-body { flex-direction: column; }
   #map-detail { flex: 0 0 52%; border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* Filter popover, hung under its button in the map bar. */
+#map-bar { position: relative; }
+#map-filter-btn { flex: 0 0 auto; padding: 5px 11px; font-size: 12.5px; color: var(--dim); white-space: nowrap; }
+#map-filter-btn.on { background: var(--accent-dim); color: var(--text); border-color: var(--accent); }
+#map-filter-panel {
+  position: absolute; z-index: 58; top: calc(100% + 6px); right: 14px;
+  width: 300px; max-height: 70vh; overflow-y: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--sh); padding: 10px 12px 8px;
+}
+#map-filter-panel[hidden] { display: none; }
+.mf-mode { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); margin-bottom: 9px; }
+.mf-mode .map-seg button { padding: 3px 9px; font-size: 11.5px; }
+.mf-group { font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); margin: 9px 0 5px; }
+.mf-items { display: flex; flex-wrap: wrap; gap: 4px; }
+.mf-item {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 8px; font-size: 12px; border-radius: 6px; color: var(--dim);
+}
+.mf-item.on { background: var(--accent-dim); border-color: var(--accent); color: var(--text); }
+/* Nothing in the book carries this trait, so ticking it can only empty the map.
+   Dimmed rather than disabled: the count is the useful part of the answer. */
+.mf-item.empty { opacity: .45; }
+.mf-count { font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.mf-item.on .mf-count { color: var(--text); }
+.mf-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--line); }
+.mf-foot button { padding: 4px 11px; font-size: 12px; }
+
+.map-empty { color: var(--faint); font-size: 13px; padding: 26px 4px; }
 </style>
 </head>
 <body>
@@ -1100,11 +1130,13 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
             <button data-level="chapter" class="on">Chapter › Cards</button>
           </div>
           <span id="map-where"></span>
+          <button id="map-filter-btn" title="Show only nodes with certain marks or cards">Filter ▾</button>
           <div class="map-seg" id="map-zoom">
             <button data-zoom="1" class="on" title="Detail — one column, text beside each node">◎</button>
             <button data-zoom="2" title="Compact — wraps into columns">◍</button>
             <button data-zoom="3" title="Dense — the whole chapter at once">●</button>
           </div>
+          <div id="map-filter-panel" hidden></div>
         </div>
         <div id="map-body">
           <div id="map-scroll">
@@ -1402,8 +1434,8 @@ function deleteSavedCard(ci, bidx, task) {
 
 // Every task saved against one paragraph, across the three bar slots that can
 // hold a card for it. The map draws one branch per entry.
-function savedTasksForPara(ci, bidx) {
-  var store = getCardStore();
+function savedTasksForPara(ci, bidx, store) {
+  store = store || getCardStore();
   var out = [];
   ['', 'e', 'o'].forEach(function (pfx) {
     var slot = store[cardSlotKey(ci, pfx + bidx)];
@@ -4195,7 +4227,8 @@ var mapOn = false;
 var mapLevel = 'chapter';   // 'book' | 'chapter'
 var mapZoom = 1;            // 1 detail · 2 compact · 3 dense
 var mapSel = null;          // { node, card } currently in the rail
-var mapNodes = [];
+var mapNodes = [];          // what is on screen, after filtering
+var mapNodesAll = [];       // the same pass before filtering, for counts
 
 // Row pitch per tier, used to decide how many nodes fit in one viewport-height
 // column. Node diameter plus the row's own padding, both of which the CSS takes
@@ -4226,8 +4259,8 @@ function chapterParas(ch) {
   return out;
 }
 
-function savedChapterCards(ci) {
-  var slot = getSavedCard(ci, null);
+function savedChapterCards(ci, store) {
+  var slot = store ? (store[cardSlotKey(ci, null)] || null) : getSavedCard(ci, null);
   var out = [];
   if (!slot || !slot.tabs) return out;
   Object.keys(slot.tabs).forEach(function (t) {
@@ -4239,12 +4272,42 @@ function savedChapterCards(ci) {
 function buildMapNodes() {
   var nodes = [];
   if (!book) return nodes;
+  // One read of the book blob for the whole pass. savedTasksForPara and
+  // getSavedCard each parse it on their own, which was fine for one paragraph
+  // and quadratic once the book level walks every paragraph of every chapter.
+  var d = getBookData();
+  var store = d.cards || {};
+  var notes = d.notes || {};
+  var tags = d.tags || {};
+  var hl = d.paraHl || {};
+  var bm = d.bookmark;
+
+  function paraTraits(ci, bidx, cards, into) {
+    var t = into || {};
+    if ((hl[ci] || []).indexOf(bidx) !== -1) t.fav = 1;
+    if (bm && bm.chIdx === ci && bm.bidx === bidx) t.mark = 1;
+    if (notes[ci + '-' + bidx]) t.note = 1;
+    if ((tags[ci + '-' + bidx] || []).length) t.tag = 1;
+    if (cards.length) t.card = 1;
+    cards.forEach(function (c) { t['task:' + c.task] = 1; });
+    return t;
+  }
+
   if (mapLevel === 'book') {
     book.chapters.forEach(function (ch, i) {
       var paras = chapterParas(ch);
+      var cards = savedChapterCards(i, store);
+      // A chapter carries whatever any of its paragraphs carries, so filtering
+      // the book level by 'nov' answers "which chapters did I run nov in".
+      var traits = {};
+      cards.forEach(function (c) { traits['task:' + c.task] = 1; });
+      if (cards.length) traits.card = 1;
       var worked = 0;
-      paras.forEach(function (p) { if (savedTasksForPara(i, p.bidx).length) worked++; });
-      var cards = savedChapterCards(i);
+      paras.forEach(function (p) {
+        var pc = savedTasksForPara(i, p.bidx, store);
+        if (pc.length) worked++;
+        paraTraits(i, p.bidx, pc, traits);
+      });
       nodes.push({
         kind: 'ch', ci: i, bidx: null,
         label: String(i + 1),
@@ -4253,6 +4316,7 @@ function buildMapNodes() {
         paras: paras.length, worked: worked,
         cards: cards,
         hasCards: !!(cards.length || worked),
+        traits: traits,
         current: i === chIdx
       });
     });
@@ -4260,7 +4324,7 @@ function buildMapNodes() {
     proseWraps().forEach(function (w) {
       var blk = blockOf(w);
       var bidx = parseInt(w.dataset.bidx, 10);
-      var cards = savedTasksForPara(chIdx, bidx).map(function (c) {
+      var cards = savedTasksForPara(chIdx, bidx, store).map(function (c) {
         return { task: c.task, ci: chIdx, bidx: c.bidx, text: c.text };
       });
       nodes.push({
@@ -4268,12 +4332,176 @@ function buildMapNodes() {
         label: '#' + w.dataset.pnum, pnum: parseInt(w.dataset.pnum, 10),
         text: blk ? blk.textContent.trim() : '',
         cards: cards, hasCards: !!cards.length,
+        traits: paraTraits(chIdx, bidx, cards),
         fav: w.classList.contains('para-hl'),
         current: w === lastActiveWrap
       });
     });
   }
   return nodes;
+}
+
+// ── Map filtering ────────────────────────────────────────────────────────────
+// A chapter of two hundred paragraphs is a lot of identical circles. The filter
+// answers "where are the ones I marked" and "which paragraphs did I run nov on"
+// by hiding everything else, so what is left is the answer rather than something
+// to hunt through.
+//
+// Traits are computed once per node while the nodes are built — a filter that
+// re-read the store per node would re-parse the whole book blob for every
+// chapter on the book-level pass.
+var MAP_MARK_FILTERS = [
+  { k: 'fav',  label: '★ Favorite' },
+  { k: 'mark', label: '⚑ Bookmark' },
+  { k: 'note', label: '✎ Note' },
+  { k: 'tag',  label: '# Tag' },
+  { k: 'card', label: 'Any AI card' }
+];
+
+var mapFilter = [];          // trait keys; empty means show everything
+var mapFilterMode = 'any';   // 'any' | 'all'
+
+function mapFilterMatches(node) {
+  if (!mapFilter.length) return true;
+  var t = node.traits || {};
+  if (mapFilterMode === 'all') {
+    return mapFilter.every(function (k) { return !!t[k]; });
+  }
+  return mapFilter.some(function (k) { return !!t[k]; });
+}
+
+function mapFilterLabel() {
+  if (!mapFilter.length) return 'Filter';
+  if (mapFilter.length === 1) {
+    var one = MAP_MARK_FILTERS.filter(function (f) { return f.k === mapFilter[0]; })[0];
+    if (one) return one.label;
+    var t = cardTask(mapFilter[0].slice(5));
+    return t ? t.label : mapFilter[0];
+  }
+  return 'Filter (' + mapFilter.length + ')';
+}
+
+function toggleMapFilter(k) {
+  var i = mapFilter.indexOf(k);
+  if (i === -1) mapFilter.push(k); else mapFilter.splice(i, 1);
+  cfg.mapFilter = mapFilter; saveCfg();
+  renderMap();
+  renderMapFilterPanel();
+}
+
+function setMapFilterMode(m) {
+  mapFilterMode = m;
+  cfg.mapFilterMode = m; saveCfg();
+  renderMap();
+  renderMapFilterPanel();
+}
+
+function clearMapFilter() {
+  mapFilter = [];
+  cfg.mapFilter = []; saveCfg();
+  renderMap();
+  renderMapFilterPanel();
+}
+
+// Rebuilt in place rather than toggled, so the counts beside each row stay true
+// as the filter narrows.
+function renderMapFilterPanel() {
+  var panel = document.getElementById('map-filter-panel');
+  var btn = document.getElementById('map-filter-btn');
+  if (!panel || !btn) return;
+  btn.textContent = mapFilterLabel() + ' ▾';
+  btn.classList.toggle('on', !!mapFilter.length);
+  if (panel.hidden) return;
+  panel.innerHTML = '';
+
+  // Counted over ALL nodes, not the visible ones: a row reading 0 would
+  // otherwise be indistinguishable from a row the current filter hid.
+  var all = mapNodesAll || [];
+  function count(k) {
+    var n = 0;
+    all.forEach(function (node) { if (node.traits && node.traits[k]) n++; });
+    return n;
+  }
+
+  var modeRow = document.createElement('div');
+  modeRow.className = 'mf-mode';
+  var lbl = document.createElement('span');
+  lbl.textContent = 'Show nodes matching';
+  modeRow.appendChild(lbl);
+  var seg = document.createElement('div');
+  seg.className = 'map-seg';
+  [['any', 'any'], ['all', 'all']].forEach(function (m) {
+    var b = document.createElement('button');
+    b.textContent = m[1];
+    b.className = mapFilterMode === m[0] ? 'on' : '';
+    b.title = m[0] === 'any'
+      ? 'A node needs just one of the ticked traits'
+      : 'A node needs every ticked trait';
+    b.onclick = function () { setMapFilterMode(m[0]); };
+    seg.appendChild(b);
+  });
+  modeRow.appendChild(seg);
+  panel.appendChild(modeRow);
+
+  function group(title, items) {
+    var h = document.createElement('div');
+    h.className = 'mf-group';
+    h.textContent = title;
+    panel.appendChild(h);
+    var wrap = document.createElement('div');
+    wrap.className = 'mf-items';
+    items.forEach(function (it) {
+      var n = count(it.k);
+      var b = document.createElement('button');
+      b.className = 'mf-item' + (mapFilter.indexOf(it.k) !== -1 ? ' on' : '');
+      if (!n) b.classList.add('empty');
+      var name = document.createElement('span');
+      name.textContent = it.label;
+      var num = document.createElement('span');
+      num.className = 'mf-count';
+      num.textContent = n;
+      b.appendChild(name); b.appendChild(num);
+      b.title = it.title || '';
+      b.onclick = function () { toggleMapFilter(it.k); };
+      wrap.appendChild(b);
+    });
+    panel.appendChild(wrap);
+  }
+
+  group(mapLevel === 'book' ? 'Marks anywhere in the chapter' : 'Marks', MAP_MARK_FILTERS);
+  group('Has a card from', CARD_BUTTONS.map(function (k) {
+    var t = cardTask(k);
+    return { k: 'task:' + k, label: t ? t.label : k, title: t ? t.title : '' };
+  }));
+
+  var foot = document.createElement('div');
+  foot.className = 'mf-foot';
+  var clr = document.createElement('button');
+  clr.textContent = 'Clear';
+  clr.disabled = !mapFilter.length;
+  clr.onclick = clearMapFilter;
+  foot.appendChild(clr);
+  var done = document.createElement('button');
+  done.textContent = 'Done';
+  done.onclick = function () { closeMapFilterPanel(); };
+  foot.appendChild(done);
+  panel.appendChild(foot);
+}
+
+function openMapFilterPanel() {
+  var panel = document.getElementById('map-filter-panel');
+  if (!panel) return;
+  panel.hidden = false;
+  renderMapFilterPanel();
+}
+function closeMapFilterPanel() {
+  var panel = document.getElementById('map-filter-panel');
+  if (panel) panel.hidden = true;
+}
+function toggleMapFilterPanel() {
+  var panel = document.getElementById('map-filter-panel');
+  if (!panel) return;
+  if (panel.hidden) openMapFilterPanel(); else closeMapFilterPanel();
 }
 
 // ── Render ───────────────────────────────────────────────────────────────────
@@ -4386,7 +4614,11 @@ function renderMap() {
   // mouseleave that dismisses it and would hang over the new layout.
   hideMapHover();
   cols.innerHTML = '';
-  mapNodes = buildMapNodes();
+  // mapNodes is what the layout and the selection work from; mapNodesAll keeps
+  // the unfiltered pass so the bar and the filter panel can still count what is
+  // being hidden.
+  mapNodesAll = buildMapNodes();
+  mapNodes = mapNodesAll.filter(mapFilterMatches);
 
   document.querySelectorAll('#map-level button').forEach(function (b) {
     b.classList.toggle('on', b.dataset.level === mapLevel);
@@ -4395,10 +4627,12 @@ function renderMap() {
     b.classList.toggle('on', parseInt(b.dataset.zoom, 10) === mapZoom);
   });
 
-  var worked = mapNodes.filter(function (n) { return n.hasCards; }).length;
-  document.getElementById('map-where').textContent = mapLevel === 'book'
-    ? book.chapters.length + ' chapters · ' + worked + ' with cards'
-    : mapNodes.length + ' paragraphs · ' + worked + ' with cards';
+  var worked = mapNodesAll.filter(function (n) { return n.hasCards; }).length;
+  var noun = mapLevel === 'book' ? ' chapters' : ' paragraphs';
+  document.getElementById('map-where').textContent = mapFilter.length
+    ? mapNodes.length + ' of ' + mapNodesAll.length + noun + ' shown'
+    : mapNodesAll.length + noun + ' · ' + worked + ' with cards';
+  renderMapFilterPanel();
 
   // Detail keeps one column and scrolls; the tighter tiers fill a
   // viewport-height column and wrap, so more of the chapter is on screen at
@@ -4428,6 +4662,15 @@ function renderMap() {
     col.appendChild(mapRow(n));
     filled++;
   });
+
+  // A filter that matches nothing would otherwise render as an unexplained
+  // empty pane with a lone chapter plate in the corner.
+  if (!mapNodes.length && mapFilter.length) {
+    var none = document.createElement('div');
+    none.className = 'map-empty';
+    none.textContent = 'Nothing here matches the filter.';
+    col.appendChild(none);
+  }
 
   markClippedPreviews();
   if (mapSel) restoreMapSelection();
@@ -4776,6 +5019,7 @@ function setView(v) {
   document.getElementById('hl-float').style.display = mapOn ? 'none' : '';
   if (!mapOn) {
     hideMapHover();
+    closeMapFilterPanel();
     document.getElementById('map-detail').hidden = true;
   }
   cfg.view = v; saveCfg();
@@ -4791,6 +5035,20 @@ function initMapView() {
   });
   document.getElementById('view-read-btn').onclick = function () { setView('read'); };
   document.getElementById('view-map-btn').onclick = function () { setView('map'); };
+  document.getElementById('map-filter-btn').onclick = function (e) {
+    e.stopPropagation();
+    toggleMapFilterPanel();
+  };
+  // Click anywhere else closes it, the way the settings panel behaves.
+  document.addEventListener('click', function (e) {
+    var panel = document.getElementById('map-filter-panel');
+    if (!panel || panel.hidden) return;
+    if (panel.contains(e.target)) return;
+    closeMapFilterPanel();
+  }, true);
+
+  mapFilter = Array.isArray(cfg.mapFilter) ? cfg.mapFilter.slice() : [];
+  mapFilterMode = cfg.mapFilterMode === 'all' ? 'all' : 'any';
   mapLevel = cfg.mapLevel === 'book' ? 'book' : 'chapter';
   mapZoom = parseInt(cfg.mapZoom, 10) || 1;
   if (!MAP_PITCH.hasOwnProperty(mapZoom)) mapZoom = 1;
@@ -6054,6 +6312,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // Escape — dismiss the book-info popup if it is up, else hard stop all speech
     if (e.key === 'Escape') {
       e.preventDefault();
+      var mfPanel = document.getElementById('map-filter-panel');
+      if (mfPanel && !mfPanel.hidden) { closeMapFilterPanel(); return; }
       var mdPanel = document.getElementById('map-detail');
       if (mdPanel && !mdPanel.hidden) { selectMapNode(null); return; }
       var biPanel = document.getElementById('book-info');
