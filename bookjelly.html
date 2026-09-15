@@ -886,6 +886,157 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   body.nav-left #para-nav { left: 14px; }
   #open-big { width: 100%; }
 }
+
+/* ── Map view ──────────────────────────────────────────────────────────────
+   The reader is one long column of prose; the map is the same material seen
+   from above — a spine of nodes with a branch for every AI card that already
+   exists. Two levels (book › chapters, chapter › cards) and three zoom tiers.
+   The tier drives every size through the --map-* variables below, so a zoom
+   change is one attribute flip and the SVG link layer just re-measures. */
+#mapview { flex: 1; display: none; flex-direction: column; min-height: 0; }
+#mapview.on { display: flex; }
+
+#mapview[data-zoom="1"] { --map-node: 54px; --map-branch: 40px; --map-row-pad: 15px; --map-col-gap: 74px; --map-font: 13px; }
+#mapview[data-zoom="2"] { --map-node: 34px; --map-branch: 26px; --map-row-pad: 8px;  --map-col-gap: 60px; --map-font: 11px; }
+#mapview[data-zoom="3"] { --map-node: 22px; --map-branch: 17px; --map-row-pad: 4px;  --map-col-gap: 48px; --map-font: 9px; }
+
+#map-bar {
+  display: flex; align-items: center; gap: 10px; flex: 0 0 auto;
+  padding: 7px 14px; background: var(--bg2); border-bottom: 1px solid var(--line);
+}
+#map-where {
+  flex: 1; min-width: 0; font-size: 12.5px; color: var(--dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.map-seg { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.map-seg button {
+  border: 0; border-radius: 0; padding: 5px 11px;
+  font-size: 12.5px; color: var(--dim); white-space: nowrap;
+}
+.map-seg button + button { border-left: 1px solid var(--line); }
+.map-seg button:hover:not(:disabled) { background: var(--card); }
+.map-seg button.on { background: var(--accent-dim); color: var(--text); }
+
+#map-body { flex: 1; min-height: 0; display: flex; }
+#map-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 20px 26px 34px; }
+/* width:max-content lets the columns decide the scroll width; the SVG then
+   stretches over whatever they came to. */
+/* Compact and dense lay columns out sideways and scroll horizontally, so the
+   canvas is as wide as they come to. Detail is a single column and has no
+   business scrolling sideways: it fits the pane and lets the preview text take
+   whatever is left. */
+#map-canvas { position: relative; width: max-content; min-width: 100%; min-height: 100%; }
+#mapview[data-zoom="1"] #map-canvas { width: 100%; }
+#map-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+#map-links .map-link { stroke: var(--accent-dim); stroke-width: 2; fill: none; }
+#map-links .map-link.branch { stroke-width: 1.5; }
+#map-links .map-arc { stroke: var(--accent-dim); stroke-width: 2; fill: none; opacity: .75; stroke-dasharray: 5 5; }
+#map-cols { position: relative; display: flex; align-items: flex-start; gap: var(--map-col-gap); }
+.map-col { display: flex; flex-direction: column; align-items: flex-start; flex: 0 0 auto; }
+/* Detail is one column and must not push the pane sideways: it takes the full
+   width and the preview text inside it gives way instead. */
+#mapview[data-zoom="1"] .map-col { flex: 1 1 auto; min-width: 0; align-self: stretch; }
+#mapview[data-zoom="1"] .map-row { align-self: stretch; }
+
+.map-row { position: relative; display: flex; align-items: center; padding: var(--map-row-pad) 0; }
+/* The branch gap is what the SVG draws its horizontal connector across. */
+.map-row .map-branch { margin-left: 26px; }
+
+/* The chapter / book plate at the head of the spine. */
+.map-head {
+  display: block; text-align: left; max-width: 340px;
+  background: var(--accent-dim); border: 1px solid var(--accent);
+  border-radius: 8px; padding: 12px 16px; margin-bottom: 4px;
+  color: var(--text); font-weight: 600; line-height: 1.35;
+}
+.map-head small { display: block; font-weight: 400; font-size: 11.5px; color: var(--dim); margin-top: 3px; }
+
+.map-node, .map-branch {
+  flex: 0 0 auto; border-radius: 50%; padding: 0;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: var(--map-font); line-height: 1.1; overflow: hidden;
+}
+.map-node {
+  width: var(--map-node); height: var(--map-node);
+  background: var(--accent-dim); border: 2px solid var(--accent-dim); color: var(--text);
+}
+.map-node:hover:not(:disabled) { background: var(--accent-dim); border-color: var(--accent); }
+/* A paragraph with cards already on it reads as filled; an untouched one is
+   hollow, so the worked-over stretches of a chapter stand out at a glance. */
+.map-node:not(.has-cards) { background: var(--bg2); }
+.map-node.fav { border-color: var(--fav); }
+.map-node.current { box-shadow: 0 0 0 3px var(--accent); }
+.map-node.sel, .map-branch.sel { box-shadow: 0 0 0 3px var(--tts); }
+.map-branch {
+  width: var(--map-branch); height: var(--map-branch);
+  background: var(--accent); border: 2px solid var(--accent);
+  color: var(--bg); font-size: calc(var(--map-font) - 1px);
+}
+
+/* Detail tier only: the paragraph's own opening, fading out rather than being
+   cut, so the eye can skim the spine as prose without opening anything. */
+.map-preview {
+  margin-left: 18px; flex: 1 1 auto; min-width: 0; max-width: 84ch;
+  font-size: 13px; line-height: 1.5;
+  color: var(--dim); max-height: 7.5em; overflow: hidden;
+}
+/* The fade means "there is more of this than fits". Applied only where that is
+   actually true, so a preview the box already holds in full is not dimmed for
+   no reason. */
+.map-preview.clipped {
+  -webkit-mask-image: linear-gradient(180deg, #000 62%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 62%, transparent 100%);
+}
+/* A summary reads as the app's voice, not the book's. */
+.map-preview.from-card { color: var(--text); }
+.mp-tag {
+  display: inline-block; margin-right: 7px; padding: 0 5px;
+  border-radius: 4px; background: var(--accent-dim); color: var(--text);
+  font-size: 10.5px; letter-spacing: .02em; vertical-align: 1px;
+}
+#mapview:not([data-zoom="1"]) .map-preview { display: none; }
+
+/* Hover readout: the full text of whatever the pointer is over. */
+#map-hover {
+  position: fixed; z-index: 60; max-width: 420px; max-height: 45vh; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line); border-radius: 9px;
+  box-shadow: var(--sh); padding: 11px 14px; font-size: 13px; line-height: 1.55;
+  pointer-events: none;
+}
+#map-hover .mh-head { font-size: 11.5px; color: var(--faint); margin-bottom: 5px; }
+
+/* The selected node's rail. A right-hand panel with room to read, dropping to a
+   bottom sheet where there is no room for a column. */
+#map-detail {
+  flex: 0 0 360px; min-height: 0; display: flex; flex-direction: column;
+  background: var(--bg2); border-left: 1px solid var(--line);
+}
+#map-detail[hidden] { display: none; }
+#map-detail .md-head {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  padding: 10px 14px; border-bottom: 1px solid var(--line);
+}
+#map-detail .md-title { flex: 1; min-width: 0; font-weight: 600; font-size: 13.5px; }
+#map-detail .md-title small { display: block; font-weight: 400; font-size: 11.5px; color: var(--faint); }
+#map-detail .md-body { flex: 1; min-height: 0; overflow-y: auto; padding: 13px 14px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; }
+#map-detail .md-src { color: var(--dim); }
+#map-detail .md-status { color: var(--accent); font-size: 12.5px; padding: 0 14px 8px; }
+#map-detail .md-acts {
+  flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 5px;
+  padding: 9px 14px; border-top: 1px solid var(--line);
+}
+#map-detail .md-acts button { padding: 4px 9px; font-size: 12px; }
+#map-detail .md-acts button.cur { background: var(--accent-dim); border-color: var(--accent); }
+#map-detail .md-acts .md-lead { width: 100%; font-size: 11px; color: var(--faint); }
+
+/* A tab restored from storage rather than just generated. */
+.card-tab.from-cache::after { content: '·'; margin-left: 3px; color: var(--accent); }
+
+/* No room for two columns: the rail becomes a bottom sheet under the map. */
+@media (max-width: 820px) {
+  #map-body { flex-direction: column; }
+  #map-detail { flex: 0 0 52%; border-left: 0; border-top: 1px solid var(--line); }
+}
 </style>
 </head>
 <body>
@@ -900,6 +1051,10 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
     </span>
     <div id="book-info" hidden></div>
     <button id="open-btn" style="white-space:nowrap;flex:0 0 auto;font-size:13px;padding:5px 11px">Open EPUB</button>
+    <div id="view-seg" class="map-seg" hidden>
+      <button id="view-read-btn" class="on" title="Reading view">📖</button>
+      <button id="view-map-btn" title="Map view">⬡</button>
+    </div>
     <button id="cfg-btn" class="icon-btn" title="Settings">⚙</button>
     <button id="theme-btn" class="icon-btn" title="Toggle theme">◑</button>
     <input id="file-in" type="file" accept=".epub">
@@ -937,6 +1092,30 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
         </div>
         <div id="ch-nav"></div>
       </div>
+
+      <div id="mapview" data-zoom="1">
+        <div id="map-bar">
+          <div class="map-seg" id="map-level">
+            <button data-level="book">Book › Chapters</button>
+            <button data-level="chapter" class="on">Chapter › Cards</button>
+          </div>
+          <span id="map-where"></span>
+          <div class="map-seg" id="map-zoom">
+            <button data-zoom="1" class="on" title="Detail — one column, text beside each node">◎</button>
+            <button data-zoom="2" title="Compact — wraps into columns">◍</button>
+            <button data-zoom="3" title="Dense — the whole chapter at once">●</button>
+          </div>
+        </div>
+        <div id="map-body">
+          <div id="map-scroll">
+            <div id="map-canvas">
+              <svg id="map-links" aria-hidden="true"></svg>
+              <div id="map-cols"></div>
+            </div>
+          </div>
+          <div id="map-detail" hidden></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -955,6 +1134,9 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   <button id="font-inc-btn" title="Increase font size">A+</button>
   <button id="font-dec-btn" title="Decrease font size">A-</button>
 </div>
+
+<!-- Map view: the full-text readout that follows the pointer -->
+<div id="map-hover" hidden></div>
 
 <!-- Floating highlight button -->
 <div id="hl-float">
@@ -1142,6 +1324,96 @@ function saveLastPos(ci, bidx) {
   var d = getBookData();
   d.lastPos = { ci: ci, bidx: bidx };
   saveBookData(d);
+}
+
+// ── Generated-card storage ───────────────────────────────────────────────────
+// Card text used to live only in the DOM, so leaving a chapter threw away every
+// summary the reader had already paid for, and nothing outside the rendered
+// chapter could say which paragraphs had been worked on. Both matter to the map
+// view, whose whole point is showing at a glance where the AI cards already are.
+//
+// The slot key mirrors tagKey(): chapter index + the card's own bidx. bidx is
+// the CARD's identity, not the paragraph's — the smrz/esl/oth buttons on one
+// paragraph pass 12, 'e12' and 'o12', and a span card passes its range key — so
+// three cards on one paragraph keep three slots, exactly as they keep three DOM
+// cards.
+function cardSlotKey(ci, bidx) { return ci + '-' + String(bidx); }
+
+function getCardStore() {
+  var d = getBookData();
+  return d.cards || {};
+}
+
+// Saved cards are the one part of the book blob that grows without bound, so a
+// quota failure drops the least recently written quarter and retries rather
+// than letting one long chapter wedge every other save in the app.
+var CARD_STORE_MAX = 400;
+function writeCardStore(store) {
+  var d = getBookData();
+  d.cards = store;
+  try { saveBookData(d); return true; }
+  catch (e) {
+    var keys = Object.keys(store).sort(function (a, b) {
+      return (store[a].at || 0) - (store[b].at || 0);
+    });
+    var drop = Math.max(1, Math.ceil(keys.length / 4));
+    for (var i = 0; i < drop; i++) delete store[keys[i]];
+    d.cards = store;
+    try { saveBookData(d); return true; } catch (e2) { return false; }
+  }
+}
+
+function getSavedCard(ci, bidx) {
+  if (ci == null) return null;
+  return getCardStore()[cardSlotKey(ci, bidx)] || null;
+}
+
+function saveCardTab(ci, bidx, task, text, clip, srcLabel) {
+  if (ci == null || !text) return;
+  var store = getCardStore();
+  var k = cardSlotKey(ci, bidx);
+  var slot = store[k] || { tabs: {} };
+  slot.tabs = slot.tabs || {};
+  slot.tabs[task] = { text: text, clip: clip || null };
+  slot.label = srcLabel || slot.label || '';
+  slot.at = Date.now();
+  store[k] = slot;
+  var keys = Object.keys(store);
+  if (keys.length > CARD_STORE_MAX) {
+    keys.sort(function (a, b) { return (store[a].at || 0) - (store[b].at || 0); });
+    for (var i = 0; i < keys.length - CARD_STORE_MAX; i++) delete store[keys[i]];
+  }
+  writeCardStore(store);
+}
+
+function deleteSavedCard(ci, bidx, task) {
+  var store = getCardStore();
+  var k = cardSlotKey(ci, bidx);
+  var slot = store[k];
+  if (!slot) return;
+  if (task && slot.tabs) {
+    delete slot.tabs[task];
+    if (!Object.keys(slot.tabs).length) delete store[k];
+  } else {
+    delete store[k];
+  }
+  writeCardStore(store);
+}
+
+// Every task saved against one paragraph, across the three bar slots that can
+// hold a card for it. The map draws one branch per entry.
+function savedTasksForPara(ci, bidx) {
+  var store = getCardStore();
+  var out = [];
+  ['', 'e', 'o'].forEach(function (pfx) {
+    var slot = store[cardSlotKey(ci, pfx + bidx)];
+    if (!slot || !slot.tabs) return;
+    Object.keys(slot.tabs).forEach(function (t) {
+      if (!slot.tabs[t].text) return;
+      out.push({ task: t, bidx: pfx + bidx, text: slot.tabs[t].text });
+    });
+  });
+  return out;
 }
 
 // ── Para CSS flash ───────────────────────────────────────────────────────────
@@ -1958,6 +2230,85 @@ function jumpToParaNum(n) {
   setTimeout(function () { if (back.parentNode) back.remove(); }, 6000);
 }
 
+// Prompt assembly, source clipping and the length-enforcement retry: everything
+// between "a task key plus some text" and "generated text". Lifted out of
+// buildCard's run() so the map view can run a task with no card to hang it on;
+// run() keeps the parts that are about tabs, placement and scrolling.
+//
+// o: { cites, fromPnum, onSource(clippedSrc, clip, startPnum) }
+// onSource fires once the source is settled and before the request goes out, so
+// a caller can move the reader to what the run will actually cover.
+// Resolves { text, clip, startPnum }.
+function generateTask(taskKey, rawSrc, o) {
+  o = o || {};
+  var t = cardTask(taskKey);
+  var src = rawSrc;
+  // Continuing: keep only the tail starting at the requested paragraph.
+  if (o.fromPnum != null) {
+    var rest = src.split('\n\n');
+    var at = -1;
+    for (var ri = 0; ri < rest.length; ri++) {
+      var mm = rest[ri].match(/^\[#(\d+)\]/);
+      if (mm && parseInt(mm[1], 10) === o.fromPnum) { at = ri; break; }
+    }
+    if (at > 0) src = rest.slice(at).join('\n\n');
+  }
+  var clip = clipNumbered(src, srcBudget());
+  src = clip.text;
+  var startPnum = o.fromPnum;
+  // Not anchored: |->s and s->| prepend an excerpt preamble, so the first [#N]
+  // marker is not at position 0.
+  if (startPnum == null) { var m0 = src.match(/\[#(\d+)\]/); startPnum = m0 ? parseInt(m0[1], 10) : null; }
+  if (o.onSource) o.onSource(src, clip, startPnum);
+
+  var sys = typeof t.prompt === 'function' ? t.prompt(src) : t.prompt;
+  if (o.cites && !t.noCite) sys += CITE_RULE;
+  // Tell the model its input is a slice, so it does not imply full coverage.
+  if (clip.clipped) {
+    sys += '\n\nNote: this text was cut short to fit one request. It ends at paragraph #' +
+      clip.lastPnum + ' and the source continues past it. Cover only what you were given ' +
+      'and do not invent or gesture at an ending you cannot see.';
+  }
+  if (o.fromPnum != null) {
+    sys += '\n\nThis is a continuation: the text begins partway through, at paragraph #' +
+      o.fromPnum + '. Earlier material is intentionally absent — do not recap it.';
+  }
+  // Strip the [#N] paragraph markers so a no-cite task never sees numbers it
+  // could echo back into its answer.
+  if (o.cites && t.noCite) src = src.replace(/^\[#\d+\]\s*/gm, '');
+
+  // A prompt alone does not guarantee length — models overshoot word budgets
+  // routinely, and undershoot a requested minimum just as readily. For tasks
+  // that declare maxWords or minWords, measure the result and, if it misses,
+  // retry once with the miss stated plainly. One retry only, so a stubborn
+  // model costs at most double rather than looping.
+  var srcForRun = src;
+  function enforce(out) {
+    var hi = t.maxWords && t.maxWords(srcForRun);
+    var lo = t.minWords && t.minWords(srcForRun);
+    var n = srcWordCount(out);
+    var over = hi && n > hi, under = lo && n < lo;
+    if (!over && !under) return Promise.resolve(out);
+    var note = over
+      ? 'Your previous attempt was ' + n + ' words, over the ' + hi +
+        '-word limit. Rewrite it in ' + hi + ' words or fewer. Cut detail until it fits.'
+      : 'Your previous attempt was only ' + n + ' words, under the ' + lo +
+        '-word minimum. Rewrite it at ' + lo + ' words or more, adding the supporting detail, ' +
+        'reasoning and examples you left out. Do not pad with repetition.';
+    return llmComplete(sys + '\n\n' + note, srcForRun).then(function (retry) {
+      // Keep whichever attempt actually lands closer to the requested window; a
+      // failed retry is not a reason to show the reader something worse.
+      var rn = srcWordCount(retry);
+      if (over) return rn < n ? retry : out;
+      return rn > n ? retry : out;
+    }).catch(function () { return out; });
+  }
+
+  return llmComplete(sys, srcForRun).then(enforce).then(function (out) {
+    return { text: out, clip: clip, startPnum: startPnum };
+  });
+}
+
 function buildCard(opts) {
   // opts: { getText(), ci, bidx, srcLabel, buttons[], initial, inline, cites,
   //         onContinue(taskKey, fromPnum), spanWrap }
@@ -2138,7 +2489,6 @@ function buildCard(opts) {
 
   // fromPnum: continue a clipped run, dropping every paragraph before it.
   function run(k, onDone, fromPnum) {
-    var t = cardTask(k);
     var tab = ensureTab(k);
     // The body text is about to be replaced, so speech started on the old text
     // no longer describes what is on screen — stop it and drop its styling.
@@ -2152,79 +2502,31 @@ function buildCard(opts) {
     if (fromPnum == null) delete contCards[k];
     tab.pending = prior ? prior + '\n\nThinking…' : 'Thinking…';
     tab.clip = null;
+    tab.btn.classList.remove('from-cache');
     show(k);
-    var src = opts.getText();
-    // Continuing: keep only the tail starting at the requested paragraph.
-    if (fromPnum != null) {
-      var rest = src.split('\n\n');
-      var at = -1;
-      for (var ri = 0; ri < rest.length; ri++) {
-        var mm = rest[ri].match(/^\[#(\d+)\]/);
-        if (mm && parseInt(mm[1], 10) === fromPnum) { at = ri; break; }
-      }
-      if (at > 0) src = rest.slice(at).join('\n\n');
-    }
-    var clip = clipNumbered(src, srcBudget());
-    src = clip.text;
-    // Move the reader to the end of what this run actually read, before the
-    // request goes out — the card lands there and the focus is already on it.
-    focusAiSource(src, opts);
-    var startPnum = fromPnum;
-    // Not anchored: |->s and s->| prepend an excerpt preamble, so the first
-    // [#N] marker is not at position 0.
-    if (startPnum == null) { var m0 = src.match(/\[#(\d+)\]/); startPnum = m0 ? parseInt(m0[1], 10) : null; }
-    var sys = typeof t.prompt === 'function' ? t.prompt(src) : t.prompt;
-    if (opts.cites && !t.noCite) sys += CITE_RULE;
-    // Tell the model its input is a slice, so it does not imply full coverage.
-    if (clip.clipped) {
-      sys += '\n\nNote: this text was cut short to fit one request. It ends at paragraph #' +
-        clip.lastPnum + ' and the source continues past it. Cover only what you were given ' +
-        'and do not invent or gesture at an ending you cannot see.';
-    }
-    if (fromPnum != null) {
-      sys += '\n\nThis is a continuation: the text begins partway through, at paragraph #' +
-        fromPnum + '. Earlier material is intentionally absent — do not recap it.';
-    }
-    // Strip the [#N] paragraph markers so a no-cite task never sees numbers it
-    // could echo back into its answer.
-    if (opts.cites && t.noCite) src = src.replace(/^\[#\d+\]\s*/gm, '');
-    // A prompt alone does not guarantee length — models overshoot word budgets
-    // routinely, and undershoot a requested minimum just as readily. For tasks
-    // that declare maxWords or minWords, measure the result and, if it misses,
-    // retry once with the miss stated plainly. One retry only, so a stubborn
-    // model costs at most double rather than looping.
-    var srcForRun = src;
-    function enforce(out) {
-      var hi = t.maxWords && t.maxWords(srcForRun);
-      var lo = t.minWords && t.minWords(srcForRun);
-      var n = srcWordCount(out);
-      var over = hi && n > hi, under = lo && n < lo;
-      if (!over && !under) return Promise.resolve(out);
-      var note = over
-        ? 'Your previous attempt was ' + n + ' words, over the ' + hi +
-          '-word limit. Rewrite it in ' + hi + ' words or fewer. Cut detail until it fits.'
-        : 'Your previous attempt was only ' + n + ' words, under the ' + lo +
-          '-word minimum. Rewrite it at ' + lo + ' words or more, adding the supporting detail, ' +
-          'reasoning and examples you left out. Do not pad with repetition.';
-      return llmComplete(sys + '\n\n' + note, srcForRun).then(function (retry) {
-        // Keep whichever attempt actually lands closer to the requested window;
-        // a failed retry is not a reason to show the reader something worse.
-        var rn = srcWordCount(retry);
-        if (over) return rn < n ? retry : out;
-        return rn > n ? retry : out;
-      }).catch(function () { return out; });
-    }
-    llmComplete(sys, src)
-      .then(enforce)
-      .then(function (out) {
+
+    var clipInfo = null, startPnum = null;
+    generateTask(k, opts.getText(), {
+      cites: opts.cites,
+      fromPnum: fromPnum,
+      onSource: function (src, clip, start) {
+        clipInfo = clip; startPnum = start;
+        // Move the reader to the end of what this run actually read, before the
+        // request goes out — the card lands there and the focus is already on it.
+        focusAiSource(src, opts);
+      },
+    })
+      .then(function (res) {
+        var out = res.text;
         tab.text = prior
           ? prior + '\n\n— continued from #' + fromPnum + ' —\n\n' + out
           : out;
         out = tab.text;
         tab.pending = '';
-        tab.clip = clip.clipped
-          ? { fromPnum: startPnum, lastPnum: clip.lastPnum, nextPnum: clip.nextPnum }
+        tab.clip = clipInfo && clipInfo.clipped
+          ? { fromPnum: startPnum, lastPnum: clipInfo.lastPnum, nextPnum: clipInfo.nextPnum }
           : null;
+        saveCardTab(opts.ci, opts.bidx, k, tab.text, tab.clip, opts.srcLabel);
         if (activeKey === k) {
           bodyEl.textContent = out; renderRefs(out); renderClip(k);
           textShownAt = Date.now();
@@ -2241,7 +2543,6 @@ function buildCard(opts) {
         if (activeKey === k) { bodyEl.textContent = tab.pending; renderRefs(tab.text); renderClip(k); }
       });
   }
-
   // Task buttons: new tab → generate; existing inactive tab → switch;
   // existing active tab → regenerate.
   (opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa']).forEach(function (k) {
@@ -2277,14 +2578,48 @@ function buildCard(opts) {
     startCardTts(txt);
   };
 
+  // Restore whatever has already been generated for this slot. A card the
+  // reader closes and reopens — or comes back to in a later session — shows its
+  // text at once instead of buying the same answer twice. Pressing a task's own
+  // button while its tab is active still regenerates, which is how to refresh
+  // one that has gone stale.
+  (function hydrate() {
+    var saved = getSavedCard(opts.ci, opts.bidx);
+    if (!saved || !saved.tabs) return;
+    Object.keys(saved.tabs).forEach(function (k) {
+      var t = cardTask(k);
+      if (!t || !saved.tabs[k].text) return;
+      var tab = ensureTab(k);
+      tab.text = saved.tabs[k].text;
+      tab.clip = saved.tabs[k].clip || null;
+      tab.btn.classList.add('from-cache');
+      tab.btn.title = t.title + ' — saved earlier; press its task button again to regenerate';
+    });
+  })();
+
   card.__runTask = run;
   card.__showTask = show;
+  card.__hasTask = function (k) { return !!(tabs[k] && tabs[k].text); };
+  // Run a task unless this slot already holds it, in which case show what was
+  // saved. The callers that place a card by its coverage still get their
+  // callback, so a restored chapter or span card lands where a fresh one would.
+  card.__runOrShow = function (k, onDone) {
+    if (tabs[k] && tabs[k].text) {
+      show(k);
+      if (onDone) onDone(tabs[k].text);
+    } else {
+      run(k, onDone);
+    }
+  };
   card.__tabText = function (k) { return tabs[k] && tabs[k].text; };
   card.__tabClip = function (k) { return tabs[k] && tabs[k].clip; };
   // Speak text as if the user had clicked the card body, so the highlight
   // state matches what is actually playing.
   card.__speak = function (text) { startCardTts(text); };
-  if (opts.initial) run(opts.initial);
+  if (opts.initial) {
+    if (tabs[opts.initial] && tabs[opts.initial].text) show(opts.initial);
+    else run(opts.initial);
+  }
   return card;
 }
 
@@ -3415,6 +3750,8 @@ function renderBook(b) {
   applyTitleMethod(titleMethod);
   document.getElementById('drop-screen').style.display = 'none';
   document.getElementById('reader').style.display = 'flex';
+  // The view toggle only means something once there is a book behind it.
+  document.getElementById('view-seg').hidden = false;
   document.body.classList.add('book-loaded');
   var savedPos = getBookData().lastPos;
   if (savedPos && typeof savedPos.ci === 'number' && savedPos.ci < b.chapters.length) {
@@ -3426,6 +3763,9 @@ function renderBook(b) {
   } else {
     goChapter(0);
   }
+  // Reopen in whichever view was last used, now that a chapter is rendered for
+  // the map to read.
+  if (cfg.view === 'map') setView('map');
 }
 
 // ── Render chapter ────────────────────────────────────────────────────────────
@@ -3481,12 +3821,16 @@ function goChapter(i, skipScrollReset) {
     if (allWraps.length) appendCardToWrap(card, allWraps[allWraps.length - 1]);
     else sumBar.after(card);
     var chSrc = chOpts.getText();
-    card.__runTask(initial, function () {
+    card.__runOrShow(initial, function () {
       placeCardAtCoverageEnd(card, initial, chSrc);
     });
   }
   sumBtn.onclick = function () { openChapterCard('sum'); };
   funBtn.onclick = function () { openChapterCard('fun'); };
+  // The map view has no reader furniture of its own, so a chapter-level task
+  // started there re-enters through this handle rather than duplicating the
+  // numbering and placement rules that make a chapter card land correctly.
+  sumBar.__openChapterCard = openChapterCard;
   sumBar.appendChild(sumBtn);
   sumBar.appendChild(funBtn);
 
@@ -3833,6 +4177,645 @@ function goChapter(i, skipScrollReset) {
   // chapter's DOM (empty on first load), which left the ⤒/⤓ jump buttons
   // permanently disabled. Re-run it now that this chapter's wraps exist.
   updateParaNav();
+  mapChapterChanged();
+}
+
+// ── Map view ─────────────────────────────────────────────────────────────────
+// A second way to look at the same book: instead of scrolling prose, the chapter
+// is drawn as a spine of paragraph nodes, with a branch hanging off any node
+// that already has an AI card. Two levels — book › chapters and chapter › cards
+// — and three zoom tiers, from one column with the text beside it down to the
+// whole chapter as dots.
+//
+// Nothing here owns data. The spine is read from the rendered chapter's DOM and
+// the branches from the saved-card store, so anything the reader does shows up
+// on the next render and anything generated here is waiting in the reader.
+
+var mapOn = false;
+var mapLevel = 'chapter';   // 'book' | 'chapter'
+var mapZoom = 1;            // 1 detail · 2 compact · 3 dense
+var mapSel = null;          // { node, card } currently in the rail
+var mapNodes = [];
+
+// Row pitch per tier, used to decide how many nodes fit in one viewport-height
+// column. Node diameter plus the row's own padding, both of which the CSS takes
+// from the same tier. 0 means never wrap: detail stays one column and scrolls.
+var MAP_PITCH = { 1: 0, 2: 50, 3: 30 };
+
+// ── Model ────────────────────────────────────────────────────────────────────
+
+// Paragraph descriptors for a chapter that is NOT the rendered one. Mirrors the
+// block filter and the pnum/bidx counting in goChapter — the two have to agree
+// or the map's #N would not be the reader's #N. Deliberately used for previews
+// and counts only: anything that generates goes through the rendered chapter, so
+// a future drift here can never file a card under the wrong paragraph.
+function chapterParas(ch) {
+  var out = [];
+  if (!ch || !ch.body) return out;
+  var blocks = ch.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, table, figure, img');
+  var bidx = 0, pnum = 0;
+  Array.prototype.forEach.call(blocks, function (blk) {
+    var tag = blk.tagName.toLowerCase();
+    if (!blk.textContent.trim() && tag !== 'img' && tag !== 'figure') return;
+    var cur = bidx++;
+    var text = blk.textContent.trim();
+    if ((tag === 'p' || tag === 'blockquote' || /^h[1-6]$/.test(tag)) && text) {
+      out.push({ pnum: ++pnum, bidx: cur, text: text });
+    }
+  });
+  return out;
+}
+
+function savedChapterCards(ci) {
+  var slot = getSavedCard(ci, null);
+  var out = [];
+  if (!slot || !slot.tabs) return out;
+  Object.keys(slot.tabs).forEach(function (t) {
+    if (cardTask(t) && slot.tabs[t].text) out.push({ task: t, ci: ci, bidx: null, text: slot.tabs[t].text });
+  });
+  return out;
+}
+
+function buildMapNodes() {
+  var nodes = [];
+  if (!book) return nodes;
+  if (mapLevel === 'book') {
+    book.chapters.forEach(function (ch, i) {
+      var paras = chapterParas(ch);
+      var worked = 0;
+      paras.forEach(function (p) { if (savedTasksForPara(i, p.bidx).length) worked++; });
+      var cards = savedChapterCards(i);
+      nodes.push({
+        kind: 'ch', ci: i, bidx: null,
+        label: String(i + 1),
+        title: chapterTitle(ch, titleMethod, i),
+        text: paras.map(function (p) { return p.text; }).join('\n\n'),
+        paras: paras.length, worked: worked,
+        cards: cards,
+        hasCards: !!(cards.length || worked),
+        current: i === chIdx
+      });
+    });
+  } else {
+    proseWraps().forEach(function (w) {
+      var blk = blockOf(w);
+      var bidx = parseInt(w.dataset.bidx, 10);
+      var cards = savedTasksForPara(chIdx, bidx).map(function (c) {
+        return { task: c.task, ci: chIdx, bidx: c.bidx, text: c.text };
+      });
+      nodes.push({
+        kind: 'para', ci: chIdx, bidx: bidx, wrap: w,
+        label: '#' + w.dataset.pnum, pnum: parseInt(w.dataset.pnum, 10),
+        text: blk ? blk.textContent.trim() : '',
+        cards: cards, hasCards: !!cards.length,
+        fav: w.classList.contains('para-hl'),
+        current: w === lastActiveWrap
+      });
+    });
+  }
+  return nodes;
+}
+
+// ── Render ───────────────────────────────────────────────────────────────────
+
+function mapHeadPlate() {
+  var b = document.createElement('button');
+  b.className = 'map-head';
+  var s = document.createElement('small');
+  if (mapLevel === 'book') {
+    b.appendChild(document.createTextNode(metaValue('title').value || 'This book'));
+    var author = metaValue('author').value;
+    s.textContent = (author ? author + ' · ' : '') + book.chapters.length + ' chapters';
+    b.appendChild(s);
+    b.title = 'The whole book. Every node below is a chapter.';
+    b.onclick = function () { selectMapNode(null); };
+  } else {
+    var ch = book.chapters[chIdx];
+    b.appendChild(document.createTextNode('Ch. ' + (chIdx + 1) + ' — ' + (chapterTitle(ch, titleMethod, chIdx) || '')));
+    s.textContent = '↑ back to the book';
+    b.appendChild(s);
+    b.title = 'Zoom out to the chapter list';
+    b.onclick = function () { setMapLevel('book'); };
+  }
+  return b;
+}
+
+function mapNodeButton(node) {
+  var b = document.createElement('button');
+  b.className = 'map-node' + (node.hasCards ? ' has-cards' : '');
+  if (node.fav) b.classList.add('fav');
+  if (node.current) b.classList.add('current');
+  if (mapZoom !== 3) b.textContent = node.label;
+  b.onclick = function () { selectMapNode(node); };
+  bindMapHover(b, function () {
+    return {
+      head: node.kind === 'ch'
+        ? 'Chapter ' + (node.ci + 1) + (node.title ? ' · ' + node.title : '') +
+          ' · ' + node.paras + ' paragraphs'
+        : 'Paragraph ' + node.label,
+      body: node.text
+    };
+  });
+  node.el = b;
+  return b;
+}
+
+function mapBranchButton(node, card) {
+  var t = cardTask(card.task);
+  var b = document.createElement('button');
+  b.className = 'map-branch';
+  if (mapZoom !== 3) b.textContent = (t ? t.label : card.task).slice(0, 3);
+  b.onclick = function (e) { e.stopPropagation(); selectMapNode(node, card); };
+  bindMapHover(b, function () {
+    return {
+      head: (t ? t.title : card.task) + ' · ' + (node.kind === 'ch' ? 'chapter' : node.label),
+      body: card.text
+    };
+  });
+  card.el = b;
+  return b;
+}
+
+// Where a summary of this node already exists, it is a better preview than the
+// node's own opening: the same few lines carry the whole passage instead of its
+// first sentence. Preference runs shortest-and-most-summary-like first.
+var MAP_PREVIEW_TASKS = ['sum', 'sho', 'lon'];
+function mapPreviewCard(node) {
+  for (var i = 0; i < MAP_PREVIEW_TASKS.length; i++) {
+    var want = MAP_PREVIEW_TASKS[i];
+    var hit = node.cards.filter(function (c) { return c.task === want; })[0];
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function mapRow(node) {
+  var row = document.createElement('div');
+  row.className = 'map-row';
+  row.appendChild(mapNodeButton(node));
+  node.cards.forEach(function (c) { row.appendChild(mapBranchButton(node, c)); });
+  if (mapZoom === 1) {
+    var p = document.createElement('div');
+    p.className = 'map-preview';
+    var pc = mapPreviewCard(node);
+    if (pc) {
+      // Tagged, because a summary standing where the source text usually stands
+      // would otherwise read as the book's own words.
+      var t = cardTask(pc.task);
+      var tag = document.createElement('span');
+      tag.className = 'mp-tag';
+      tag.textContent = t ? t.label : pc.task;
+      p.classList.add('from-card');
+      p.appendChild(tag);
+      p.appendChild(document.createTextNode(pc.text));
+    } else {
+      p.textContent = node.text;
+    }
+    row.appendChild(p);
+  }
+  node.row = row;
+  return row;
+}
+
+function renderMap() {
+  var cols = document.getElementById('map-cols');
+  var view = document.getElementById('mapview');
+  if (!cols || !view || !book) return;
+  view.dataset.zoom = mapZoom;
+  // Every node is about to be replaced, so an open readout would never see the
+  // mouseleave that dismisses it and would hang over the new layout.
+  hideMapHover();
+  cols.innerHTML = '';
+  mapNodes = buildMapNodes();
+
+  document.querySelectorAll('#map-level button').forEach(function (b) {
+    b.classList.toggle('on', b.dataset.level === mapLevel);
+  });
+  document.querySelectorAll('#map-zoom button').forEach(function (b) {
+    b.classList.toggle('on', parseInt(b.dataset.zoom, 10) === mapZoom);
+  });
+
+  var worked = mapNodes.filter(function (n) { return n.hasCards; }).length;
+  document.getElementById('map-where').textContent = mapLevel === 'book'
+    ? book.chapters.length + ' chapters · ' + worked + ' with cards'
+    : mapNodes.length + ' paragraphs · ' + worked + ' with cards';
+
+  // Detail keeps one column and scrolls; the tighter tiers fill a
+  // viewport-height column and wrap, so more of the chapter is on screen at
+  // once — which is the whole reason to zoom out.
+  var scroll = document.getElementById('map-scroll');
+  var pitch = MAP_PITCH[mapZoom];
+  var perCol = mapNodes.length + 2;
+  if (pitch) {
+    var avail = Math.max(200, scroll.clientHeight - 60);
+    perCol = Math.max(4, Math.floor(avail / pitch));
+  }
+
+  var col = null, filled = 0;
+  function newCol() {
+    col = document.createElement('div');
+    col.className = 'map-col';
+    cols.appendChild(col);
+    filled = 0;
+  }
+  newCol();
+  // The head plate is taller than a row; charge it two slots so the first column
+  // does not overrun the viewport height it was measured against.
+  col.appendChild(mapHeadPlate());
+  filled = 2;
+  mapNodes.forEach(function (n) {
+    if (filled >= perCol) newCol();
+    col.appendChild(mapRow(n));
+    filled++;
+  });
+
+  markClippedPreviews();
+  if (mapSel) restoreMapSelection();
+  drawMapLinks();
+}
+
+// Overflow is only knowable once the rows are laid out, so the fade is applied
+// here rather than sitting on every preview in the stylesheet.
+function markClippedPreviews() {
+  document.querySelectorAll('#map-cols .map-preview').forEach(function (p) {
+    p.classList.toggle('clipped', p.scrollHeight - p.clientHeight > 1);
+  });
+}
+
+// The spine, the branch stubs, and the arc carrying the eye from the foot of one
+// column to the head of the next. Drawn in SVG over measured positions rather
+// than with borders, because a row has no fixed height once a preview or a run
+// of branches is in it.
+function drawMapLinks() {
+  var svg = document.getElementById('map-links');
+  var canvas = document.getElementById('map-canvas');
+  if (!svg || !canvas) return;
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  var NS = 'http://www.w3.org/2000/svg';
+  var base = canvas.getBoundingClientRect();
+  // Size from the columns, not from the canvas: the canvas's own scroll size
+  // counts this SVG, so measuring it here would make the layer grow by its own
+  // width on every redraw and leave the pane scrolling sideways over nothing.
+  var cols = document.getElementById('map-cols');
+  var w = cols ? cols.scrollWidth : 0, h = cols ? cols.scrollHeight : 0;
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+  svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+
+  function box(el) {
+    var r = el.getBoundingClientRect();
+    return {
+      x: r.left - base.left + r.width / 2,
+      y: r.top - base.top + r.height / 2,
+      top: r.top - base.top,
+      bottom: r.bottom - base.top
+    };
+  }
+  function line(a, b, cls) {
+    var l = document.createElementNS(NS, 'line');
+    l.setAttribute('x1', a.x); l.setAttribute('y1', a.y);
+    l.setAttribute('x2', b.x); l.setAttribute('y2', b.y);
+    l.setAttribute('class', cls || 'map-link');
+    svg.appendChild(l);
+  }
+  // Leaves the foot of one column heading down, then sweeps up to the head of
+  // the next — the same gesture as turning the page sideways.
+  function arc(a, b) {
+    var p = document.createElementNS(NS, 'path');
+    var dip = Math.max(40, Math.abs(b.x - a.x) * 0.35);
+    p.setAttribute('d', 'M' + a.x + ',' + a.bottom +
+      ' C' + a.x + ',' + (a.bottom + dip) +
+      ' ' + b.x + ',' + (b.top - dip) +
+      ' ' + b.x + ',' + b.top);
+    p.setAttribute('class', 'map-arc');
+    svg.appendChild(p);
+  }
+
+  var prevTail = null;
+  Array.prototype.forEach.call(canvas.querySelectorAll('.map-col'), function (colEl) {
+    var anchors = colEl.querySelectorAll('.map-head, .map-node');
+    var head = null, tail = null;
+    Array.prototype.forEach.call(anchors, function (a) {
+      var p = box(a);
+      if (!head) head = p;
+      if (tail) line(tail, p);
+      tail = p;
+      var row = a.parentNode;
+      if (row && row.classList.contains('map-row')) {
+        var from = p;
+        Array.prototype.forEach.call(row.querySelectorAll('.map-branch'), function (br) {
+          var q = box(br);
+          line(from, q, 'map-link branch');
+          from = q;
+        });
+      }
+    });
+    if (prevTail && head) arc(prevTail, head);
+    prevTail = tail;
+  });
+}
+
+// ── Hover readout ────────────────────────────────────────────────────────────
+
+var mapHoverTimer = null;
+function bindMapHover(el, get) {
+  el.addEventListener('mouseenter', function () {
+    clearTimeout(mapHoverTimer);
+    mapHoverTimer = setTimeout(function () { showMapHover(el, get()); }, 140);
+  });
+  el.addEventListener('mouseleave', hideMapHover);
+  el.addEventListener('click', hideMapHover);
+}
+
+function showMapHover(el, d) {
+  var p = document.getElementById('map-hover');
+  if (!p) return;
+  p.innerHTML = '';
+  if (d.head) {
+    var h = document.createElement('div');
+    h.className = 'mh-head';
+    h.textContent = d.head;
+    p.appendChild(h);
+  }
+  var b = document.createElement('div');
+  b.style.whiteSpace = 'pre-wrap';
+  b.textContent = d.body || '';
+  p.appendChild(b);
+  p.hidden = false;
+  // Prefer the right of the node, flipping to its left and clamping upward when
+  // that would run the panel off screen.
+  var r = el.getBoundingClientRect();
+  var pw = p.offsetWidth, ph = p.offsetHeight;
+  var x = r.right + 12;
+  if (x + pw > window.innerWidth - 8) x = Math.max(8, r.left - pw - 12);
+  var y = Math.min(r.top - 8, window.innerHeight - ph - 8);
+  p.style.left = x + 'px';
+  p.style.top = Math.max(8, y) + 'px';
+}
+
+function hideMapHover() {
+  clearTimeout(mapHoverTimer);
+  var p = document.getElementById('map-hover');
+  if (p) p.hidden = true;
+}
+
+// ── Detail rail ──────────────────────────────────────────────────────────────
+
+function clearMapSelStyles() {
+  document.querySelectorAll('#map-cols .sel').forEach(function (e) { e.classList.remove('sel'); });
+}
+
+// A render rebuilds every node, so the selection has to be found again by
+// identity rather than held as an element. A paragraph that is no longer there
+// (a chapter changed under the map) drops the rail instead.
+function restoreMapSelection() {
+  var want = mapSel;
+  if (!want) return;
+  var match = null;
+  for (var i = 0; i < mapNodes.length; i++) {
+    var n = mapNodes[i];
+    if (n.kind !== want.node.kind || n.ci !== want.node.ci) continue;
+    if (n.kind === 'para' && n.bidx !== want.node.bidx) continue;
+    match = n; break;
+  }
+  if (!match) {
+    mapSel = null;
+    document.getElementById('map-detail').hidden = true;
+    return;
+  }
+  var card = null;
+  if (want.card) {
+    card = match.cards.filter(function (c) {
+      return c.task === want.card.task && String(c.bidx) === String(want.card.bidx);
+    })[0] || null;
+  }
+  selectMapNode(match, card, true);
+}
+
+function selectMapNode(node, card, quiet) {
+  var rail = document.getElementById('map-detail');
+  if (!rail) return;
+  clearMapSelStyles();
+  // The rail takes width out of the scroller, so opening or closing it changes
+  // every measured position the link layer was drawn from.
+  if (!node) { mapSel = null; rail.hidden = true; markClippedPreviews(); drawMapLinks(); return; }
+  mapSel = { node: node, card: card || null };
+  if (node.el) node.el.classList.add('sel');
+  if (card && card.el) card.el.classList.add('sel');
+  rail.innerHTML = '';
+  rail.hidden = false;
+
+  var head = document.createElement('div');
+  head.className = 'md-head';
+  var title = document.createElement('div');
+  title.className = 'md-title';
+  title.appendChild(document.createTextNode(
+    node.kind === 'ch' ? 'Chapter ' + (node.ci + 1) : 'Paragraph ' + node.label));
+  var sub = document.createElement('small');
+  sub.textContent = node.kind === 'ch'
+    ? (node.title ? node.title + ' · ' : '') + node.paras + ' paragraphs'
+    : srcWordCount(node.text) + ' words' + (node.cards.length ? ' · ' + node.cards.length + ' cards' : '');
+  title.appendChild(sub);
+  head.appendChild(title);
+
+  var go = document.createElement('button');
+  go.textContent = node.kind === 'ch' ? 'Open →' : 'Read →';
+  go.title = node.kind === 'ch'
+    ? 'Open this chapter and map it'
+    : 'Jump to this paragraph in the reader';
+  go.onclick = function () { mapGoTo(node); };
+  head.appendChild(go);
+
+  var close = document.createElement('button');
+  close.className = 'icon-btn';
+  close.textContent = '✕';
+  close.title = 'Close';
+  close.onclick = function () { selectMapNode(null); };
+  head.appendChild(close);
+  rail.appendChild(head);
+
+  var body = document.createElement('div');
+  body.className = 'md-body' + (card ? '' : ' md-src');
+  body.textContent = card ? card.text : node.text;
+  rail.appendChild(body);
+
+  var status = document.createElement('div');
+  status.className = 'md-status';
+  status.hidden = true;
+  rail.appendChild(status);
+
+  var acts = document.createElement('div');
+  acts.className = 'md-acts';
+  var lead = document.createElement('span');
+  lead.className = 'md-lead';
+  lead.textContent = node.kind === 'ch'
+    ? 'Chapter tasks — these open the chapter and run in the reader.'
+    : 'Tasks for this paragraph — a saved one opens instantly.';
+  acts.appendChild(lead);
+
+  CARD_BUTTONS.forEach(function (k) {
+    var t = cardTask(k);
+    if (!t) return;
+    var existing = node.cards.filter(function (c) { return c.task === k; })[0];
+    var b = document.createElement('button');
+    b.textContent = t.label;
+    b.title = existing
+      ? t.title + ' — already saved; press to show it, press again to regenerate'
+      : t.title;
+    if (existing) b.classList.add('cur');
+    b.onclick = function () {
+      // First press on a saved task shows what is stored; only a press while it
+      // is already on screen spends another request.
+      if (existing && !(card && card.task === k)) { selectMapNode(node, existing); return; }
+      mapRunTask(node, k, status, body);
+    };
+    acts.appendChild(b);
+  });
+
+  if (card) {
+    var del = document.createElement('button');
+    del.textContent = '✕ drop';
+    del.title = 'Forget this saved card';
+    del.onclick = function () {
+      deleteSavedCard(card.ci, card.bidx, card.task);
+      dropLiveCard(node, card);
+      mapSel = { node: node, card: null };
+      renderMap();
+    };
+    acts.appendChild(del);
+  }
+  rail.appendChild(acts);
+  markClippedPreviews();
+  drawMapLinks();
+  if (!quiet && node.el && node.el.scrollIntoView) {
+    node.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
+// A card open in the reader holds its own copy of the text, so it has to go when
+// the stored one changes underneath it; the next open rehydrates from storage.
+function dropLiveCard(node, card) {
+  if (node.kind !== 'para' || !node.wrap) return;
+  var pfx = String(card.bidx).charAt(0);
+  var cls = pfx === 'e' ? '.card-esl' : pfx === 'o' ? '.card-oth' : '.card-para';
+  var live = node.wrap.querySelector(cls);
+  if (live) live.remove();
+}
+
+function mapRunTask(node, k, status, body) {
+  // A chapter task needs the chapter's numbered text and the placement rules
+  // that go with it, both of which live in the reader's chapter card. Rather
+  // than reproduce them, open the chapter and run it there.
+  if (node.kind === 'ch') {
+    goChapter(node.ci);
+    setView('read');
+    var bar = document.querySelector('#content-inner .sum-bar');
+    if (bar && bar.__openChapterCard) bar.__openChapterCard(k);
+    return;
+  }
+  status.hidden = false;
+  status.textContent = 'Thinking…';
+  body.textContent = node.text;
+  // The same source and the same slot the reader's smrz button uses, so a card
+  // made here and a card made there are one card, not two.
+  generateTask(k, node.text, {})
+    .then(function (res) {
+      saveCardTab(node.ci, node.bidx, k, res.text, null, 'paragraph');
+      dropLiveCard(node, { bidx: node.bidx });
+      status.hidden = true;
+      mapSel = { node: node, card: { task: k, ci: node.ci, bidx: node.bidx } };
+      renderMap();
+    })
+    .catch(function (e) {
+      status.textContent = '⚠ ' + e.message;
+    });
+}
+
+function mapGoTo(node) {
+  if (node.kind === 'ch') {
+    goChapter(node.ci);
+    setMapLevel('chapter');
+    return;
+  }
+  setView('read');
+  if (node.wrap) {
+    setParaFocus(node.wrap, node.ci, node.bidx);
+    scrollElToTop(node.wrap, false);
+  }
+}
+
+// ── View, level and zoom switching ───────────────────────────────────────────
+
+function setMapLevel(level) {
+  mapLevel = level;
+  mapSel = null;
+  document.getElementById('map-detail').hidden = true;
+  cfg.mapLevel = level; saveCfg();
+  renderMap();
+  document.getElementById('map-scroll').scrollTop = 0;
+  document.getElementById('map-scroll').scrollLeft = 0;
+}
+
+function setMapZoom(z) {
+  mapZoom = z;
+  cfg.mapZoom = z; saveCfg();
+  renderMap();
+}
+
+function setView(v) {
+  mapOn = v === 'map';
+  var rd = document.getElementById('reader');
+  var mv = document.getElementById('mapview');
+  if (!rd || !mv) return;
+  rd.style.display = (mapOn || !book) ? 'none' : 'flex';
+  mv.classList.toggle('on', mapOn && !!book);
+  document.getElementById('view-read-btn').classList.toggle('on', !mapOn);
+  document.getElementById('view-map-btn').classList.toggle('on', mapOn);
+  // The floating reader furniture means nothing over the map.
+  document.getElementById('para-nav').style.display = mapOn ? 'none' : '';
+  document.getElementById('hl-float').style.display = mapOn ? 'none' : '';
+  if (!mapOn) {
+    hideMapHover();
+    document.getElementById('map-detail').hidden = true;
+  }
+  cfg.view = v; saveCfg();
+  if (mapOn && book) renderMap();
+}
+
+function initMapView() {
+  document.querySelectorAll('#map-level button').forEach(function (b) {
+    b.onclick = function () { setMapLevel(b.dataset.level); };
+  });
+  document.querySelectorAll('#map-zoom button').forEach(function (b) {
+    b.onclick = function () { setMapZoom(parseInt(b.dataset.zoom, 10)); };
+  });
+  document.getElementById('view-read-btn').onclick = function () { setView('read'); };
+  document.getElementById('view-map-btn').onclick = function () { setView('map'); };
+  mapLevel = cfg.mapLevel === 'book' ? 'book' : 'chapter';
+  mapZoom = parseInt(cfg.mapZoom, 10) || 1;
+  if (!MAP_PITCH.hasOwnProperty(mapZoom)) mapZoom = 1;
+
+  // Columns are cut to the viewport height, so a resize has to re-cut them —
+  // and the link layer has to re-measure whatever the new layout produced.
+  var rt = null;
+  window.addEventListener('resize', function () {
+    if (!mapOn) return;
+    clearTimeout(rt);
+    rt = setTimeout(renderMap, 120);
+  });
+}
+
+// The chapter-level map is a projection of #content-inner, so a chapter change
+// invalidates it. Called at the end of goChapter rather than from inside the map
+// so the reader stays unaware there is a second view.
+function mapChapterChanged() {
+  if (!mapOn || mapLevel !== 'chapter') return;
+  mapSel = null;
+  var rail = document.getElementById('map-detail');
+  if (rail) rail.hidden = true;
+  renderMap();
+  document.getElementById('map-scroll').scrollTop = 0;
+  document.getElementById('map-scroll').scrollLeft = 0;
 }
 
 function buildNav() {
@@ -4214,7 +5197,7 @@ function aiSpanFromWrap(startWrap, n, task, cls, label) {
   appendCardToWrap(card, lastWrap);
 
   var src = spanOpts.getText();
-  if (task) card.__runTask(task, function () { placeCardAtCoverageEnd(card, task, src); });
+  if (task) card.__runOrShow(task, function () { placeCardAtCoverageEnd(card, task, src); });
 }
 
 // A span card sits at the END of the run it covers, which can be several
@@ -4934,6 +5917,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   document.getElementById('overlay').onclick = closeSidebar;
 
+  initMapView();
+
   // ── Para-nav buttons ──
   document.getElementById('tts-stop-btn').onclick = function () {
     paraFocusDetached = false;
@@ -5069,6 +6054,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // Escape — dismiss the book-info popup if it is up, else hard stop all speech
     if (e.key === 'Escape') {
       e.preventDefault();
+      var mdPanel = document.getElementById('map-detail');
+      if (mdPanel && !mdPanel.hidden) { selectMapNode(null); return; }
       var biPanel = document.getElementById('book-info');
       if (biPanel && !biPanel.hidden) { biPanel.hidden = true; return; }
       var stopBtn = document.getElementById('tts-stop-btn');
