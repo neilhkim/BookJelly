@@ -975,8 +975,9 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 
 /* Detail tier only: the paragraph's own opening, fading out rather than being
    cut, so the eye can skim the spine as prose without opening anything. */
+.map-side { margin-left: 18px; flex: 1 1 auto; min-width: 0; }
 .map-preview {
-  margin-left: 18px; flex: 1 1 auto; min-width: 0; max-width: 84ch;
+  max-width: 84ch;
   font-size: 13px; line-height: 1.5;
   color: var(--dim); max-height: 7.5em; overflow: hidden;
 }
@@ -995,6 +996,23 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   font-size: 10.5px; letter-spacing: .02em; vertical-align: 1px;
 }
 #mapview:not([data-zoom="1"]) .map-preview { display: none; }
+
+/* Tag chips. Read-only echoes of the reader's tag strip, in the same gold, so
+   a tag applied while reading is recognisable at a glance on the map. */
+.map-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
+.map-tag {
+  font-size: 10.5px; line-height: 1; padding: 3px 7px; border-radius: 999px;
+  white-space: nowrap; font-weight: 600;
+  color: var(--bg); background: var(--fav); border: 1px solid var(--fav);
+}
+/* A custom tag is the reader's own words, distinguished from the presets the
+   same way the reader's strip distinguishes them. */
+.map-tag.custom {
+  background: color-mix(in srgb, var(--fav) 22%, var(--bg2));
+  color: var(--fav);
+}
+#map-hover .map-tags { margin: 0 0 7px; }
+#map-detail .md-tags { padding: 9px 14px 0; }
 
 /* Hover readout: the full text of whatever the pointer is over. */
 #map-hover {
@@ -4282,12 +4300,16 @@ function buildMapNodes() {
   var hl = d.paraHl || {};
   var bm = d.bookmark;
 
+  function paraTags(ci, bidx) {
+    var v = tags[ci + '-' + bidx];
+    return Array.isArray(v) ? v : [];
+  }
   function paraTraits(ci, bidx, cards, into) {
     var t = into || {};
     if ((hl[ci] || []).indexOf(bidx) !== -1) t.fav = 1;
     if (bm && bm.chIdx === ci && bm.bidx === bidx) t.mark = 1;
     if (notes[ci + '-' + bidx]) t.note = 1;
-    if ((tags[ci + '-' + bidx] || []).length) t.tag = 1;
+    if (paraTags(ci, bidx).length) t.tag = 1;
     if (cards.length) t.card = 1;
     cards.forEach(function (c) { t['task:' + c.task] = 1; });
     return t;
@@ -4302,11 +4324,14 @@ function buildMapNodes() {
       var traits = {};
       cards.forEach(function (c) { traits['task:' + c.task] = 1; });
       if (cards.length) traits.card = 1;
-      var worked = 0;
+      var worked = 0, chTags = [];
       paras.forEach(function (p) {
         var pc = savedTasksForPara(i, p.bidx, store);
         if (pc.length) worked++;
         paraTraits(i, p.bidx, pc, traits);
+        paraTags(i, p.bidx).forEach(function (tg) {
+          if (chTags.indexOf(tg) === -1) chTags.push(tg);
+        });
       });
       nodes.push({
         kind: 'ch', ci: i, bidx: null,
@@ -4316,7 +4341,7 @@ function buildMapNodes() {
         paras: paras.length, worked: worked,
         cards: cards,
         hasCards: !!(cards.length || worked),
-        traits: traits,
+        traits: traits, tags: chTags,
         current: i === chIdx
       });
     });
@@ -4333,6 +4358,7 @@ function buildMapNodes() {
         text: blk ? blk.textContent.trim() : '',
         cards: cards, hasCards: !!cards.length,
         traits: paraTraits(chIdx, bidx, cards),
+        tags: paraTags(chIdx, bidx),
         fav: w.classList.contains('para-hl'),
         current: w === lastActiveWrap
       });
@@ -4541,6 +4567,7 @@ function mapNodeButton(node) {
         ? 'Chapter ' + (node.ci + 1) + (node.title ? ' · ' + node.title : '') +
           ' · ' + node.paras + ' paragraphs'
         : 'Paragraph ' + node.label,
+      tags: node.tags,
       body: node.text
     };
   });
@@ -4577,12 +4604,32 @@ function mapPreviewCard(node) {
   return null;
 }
 
+// Read-only echoes of the reader's tag strip, in the same gold: an applied
+// preset is filled, the reader's own wording is tinted. They are a statement
+// about the passage, so they read as one rather than as controls.
+function mapTagChips(node) {
+  if (!node.tags || !node.tags.length) return null;
+  var box = document.createElement('div');
+  box.className = 'map-tags';
+  node.tags.forEach(function (tg) {
+    var c = document.createElement('span');
+    c.className = 'map-tag' + (NOTE_TAGS.indexOf(tg) === -1 ? ' custom' : '');
+    c.textContent = tg;
+    box.appendChild(c);
+  });
+  return box;
+}
+
 function mapRow(node) {
   var row = document.createElement('div');
   row.className = 'map-row';
   row.appendChild(mapNodeButton(node));
   node.cards.forEach(function (c) { row.appendChild(mapBranchButton(node, c)); });
   if (mapZoom === 1) {
+    var side = document.createElement('div');
+    side.className = 'map-side';
+    var chips = mapTagChips(node);
+    if (chips) side.appendChild(chips);
     var p = document.createElement('div');
     p.className = 'map-preview';
     var pc = mapPreviewCard(node);
@@ -4599,7 +4646,8 @@ function mapRow(node) {
     } else {
       p.textContent = node.text;
     }
-    row.appendChild(p);
+    side.appendChild(p);
+    row.appendChild(side);
   }
   node.row = row;
   return row;
@@ -4780,6 +4828,9 @@ function showMapHover(el, d) {
     h.textContent = d.head;
     p.appendChild(h);
   }
+  if (d.tags && d.tags.length) {
+    p.appendChild(mapTagChips({ tags: d.tags }));
+  }
   var b = document.createElement('div');
   b.style.whiteSpace = 'pre-wrap';
   b.textContent = d.body || '';
@@ -4876,6 +4927,12 @@ function selectMapNode(node, card, quiet) {
   close.onclick = function () { selectMapNode(null); };
   head.appendChild(close);
   rail.appendChild(head);
+
+  var railTags = mapTagChips(node);
+  if (railTags) {
+    railTags.classList.add('md-tags');
+    rail.appendChild(railTags);
+  }
 
   var body = document.createElement('div');
   body.className = 'md-body' + (card ? '' : ' md-src');
