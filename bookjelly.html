@@ -844,7 +844,8 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 #para-nav #para-goto-btn:hover:not(:disabled) { color: var(--text); background: var(--bg2); }
 /* Short-summary-and-TTS pair: small, accent-tinted like the AI cards. • acts on
    the current card, ↓ on the next one. */
-#para-nav #para-sho-btn, #para-nav #para-sho-cur-btn {
+#para-nav #para-sho-btn, #para-nav #para-sho-cur-btn,
+#para-nav #para-sum-btn, #para-nav #para-sum-cur-btn {
   width: 46px; height: 30px; border-radius: 15px; font-size: 11px; font-weight: 600;
   border-color: var(--accent);
   color: color-mix(in srgb, var(--accent) 65%, transparent);
@@ -852,7 +853,9 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   transition: background .15s, color .15s;
 }
 #para-nav #para-sho-btn:hover:not(:disabled),
-#para-nav #para-sho-cur-btn:hover:not(:disabled) {
+#para-nav #para-sho-cur-btn:hover:not(:disabled),
+#para-nav #para-sum-btn:hover:not(:disabled),
+#para-nav #para-sum-cur-btn:hover:not(:disabled) {
   color: var(--accent); background: color-mix(in srgb, var(--accent-dim) 50%, transparent);
 }
 /* Font size +/- buttons: quietest of the stack, but still fully outlined. */
@@ -1175,8 +1178,10 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 <div id="para-nav">
   <button id="para-mode-btn" title="↑/↓ button action">⦿</button>
   <button id="para-up-btn" title="Previous paragraph" disabled>▲</button>
-  <button id="para-sho-cur-btn" title="Summary + TTS of THIS card — hold to span several" disabled>s+t •</button>
-  <button id="para-sho-btn" title="Summary + TTS of the NEXT card — hold to span several" disabled>s+t ↓</button>
+  <button id="para-sho-cur-btn" title="Shorter + TTS of THIS card — hold to span several" disabled>sh+t •</button>
+  <button id="para-sho-btn" title="Shorter + TTS of the NEXT card — hold to span several" disabled>sh+t ↓</button>
+  <button id="para-sum-cur-btn" title="Summary + TTS of THIS card — hold to span several" disabled>su+t •</button>
+  <button id="para-sum-btn" title="Summary + TTS of the NEXT card — hold to span several" disabled>su+t ↓</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
   <button id="para-cardend-btn" title="Scroll to the end of this card" disabled>⤓</button>
   <button id="para-goto-btn" title="Go to card…" disabled>#→</button>
@@ -5248,6 +5253,8 @@ function updateParaNav() {
   var gotoBtn = document.getElementById('para-goto-btn');
   var shoBtn = document.getElementById('para-sho-btn');
   var shoCurBtn = document.getElementById('para-sho-cur-btn');
+  var sumBtn = document.getElementById('para-sum-btn');
+  var sumCurBtn = document.getElementById('para-sum-cur-btn');
   if (!upBtn || !dnBtn) return;
   var wraps = document.querySelectorAll('#content-inner .para-wrap');
   // Go-to only needs *some* card to exist — it doesn't depend on anything
@@ -5259,6 +5266,8 @@ function updateParaNav() {
     upBtn.disabled = true; dnBtn.disabled = true;
     if (shoBtn) shoBtn.disabled = true;
     if (shoCurBtn) shoCurBtn.disabled = true;
+    if (sumBtn) sumBtn.disabled = true;
+    if (sumCurBtn) sumCurBtn.disabled = true;
     return;
   }
   var arr = Array.prototype.slice.call(wraps);
@@ -5271,17 +5280,21 @@ function updateParaNav() {
     upBtn.disabled = true; dnBtn.disabled = false;
     if (shoBtn) shoBtn.disabled = true;
     if (shoCurBtn) shoCurBtn.disabled = true;
+    if (sumBtn) sumBtn.disabled = true;
+    if (sumCurBtn) sumCurBtn.disabled = true;
     return;
   }
   upBtn.disabled = (idx === 0);
   dnBtn.disabled = (idx === arr.length - 1);
-  // Each s+t button is gated on the card it would actually act on: • on this
+  // Each +t button is gated on the card it would actually act on: • on this
   // one, ↓ on the next, which also disables ↓ on the last card of a chapter.
-  if (shoCurBtn) shoCurBtn.disabled = !arr[idx].querySelector('.ai-sum-btn');
-  if (shoBtn) {
-    var nxt = arr[idx + 1];
-    shoBtn.disabled = !nxt || !nxt.querySelector('.ai-sum-btn');
-  }
+  var curOk = !!arr[idx].querySelector('.ai-sum-btn');
+  var nxt = arr[idx + 1];
+  var nxtOk = !!nxt && !!nxt.querySelector('.ai-sum-btn');
+  if (shoCurBtn) shoCurBtn.disabled = !curOk;
+  if (sumCurBtn) sumCurBtn.disabled = !curOk;
+  if (shoBtn) shoBtn.disabled = !nxtOk;
+  if (sumBtn) sumBtn.disabled = !nxtOk;
 }
 
 // ↑/↓ mode ('focus' | 'tts') — the floating toggle and the Settings select are
@@ -5421,12 +5434,13 @@ function goToWrap(target, silent) {
   }
 }
 
-// Build (or reuse) the focused paragraph's inline card, run the 'sho' task,
-// and read the result aloud as soon as it's ready.
+// Build (or reuse) the focused paragraph's inline card, run the given task
+// ('sho' for sh+t, 'sum' for su+t), and read the result aloud once it's ready.
 // offset 0 = this card (the • button), 1 = the next one (the ↓ button). Neither
 // depends on the nav mode; which card is acted on is chosen by which button was
 // pressed, so it is visible from the button itself.
-function shoFocusedAndSpeak(offset) {
+function shoFocusedAndSpeak(offset, task) {
+  task = task || 'sho';
   var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
   if (!wraps.length) return;
   var arr = Array.prototype.slice.call(wraps);
@@ -5462,9 +5476,9 @@ function shoFocusedAndSpeak(offset) {
     // the last paragraph it covered (see shoSpanAndSpeak).
     prependCardToWrap(card, wrap);
   }
-  var existing = card.__tabText('sho');
-  if (existing) { card.__showTask('sho'); card.__speak(existing); }
-  else card.__runTask('sho', card.__speak);
+  var existing = card.__tabText(task);
+  if (existing) { card.__showTask(task); card.__speak(existing); }
+  else card.__runTask(task, card.__speak);
 }
 
 // Summarize+speak a run of N paragraphs as one card. The card is placed at the
@@ -5602,11 +5616,13 @@ function bindAiSpanHold(btn, startWrap, task, cls, label, verb) {
 }
 
 // Same offset convention as shoFocusedAndSpeak: the run starts at this card or
-// at the next one, depending on which s+t button opened the menu.
-function shoSpanAndSpeak(n, offset) {
+// at the next one, depending on which +t button opened the menu. task picks
+// which AI task the run produces ('sho' for sh+t, 'sum' for su+t).
+function shoSpanAndSpeak(n, offset, task) {
+  task = task || 'sho';
   // A run of one is not a range: hand it to the single-card path so it gets the
   // ordinary per-card card at the top, not a range card with a "#7 - #7" badge.
-  if (n <= 1) { shoFocusedAndSpeak(offset); return; }
+  if (n <= 1) { shoFocusedAndSpeak(offset, task); return; }
   var arr = proseWraps();
   if (!arr.length) return;
   var start = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
@@ -5651,20 +5667,22 @@ function shoSpanAndSpeak(n, offset) {
   function landOnSummary() {
     requestAnimationFrame(function () { scrollElToBottom(lastWrap, true, true); });
   }
-  var existing = card.__tabText('sho');
-  if (existing) { card.__showTask('sho'); landOnSummary(); card.__speak(existing); }
-  else card.__runTask('sho', function (out) { landOnSummary(); card.__speak(out); });
+  var existing = card.__tabText(task);
+  if (existing) { card.__showTask(task); landOnSummary(); card.__speak(existing); }
+  else card.__runTask(task, function (out) { landOnSummary(); card.__speak(out); });
 }
 
-function showShoCountMenu(x, y, offset) {
+function showShoCountMenu(x, y, offset, task) {
+  task = task || 'sho';
+  var tLabel = task === 'sum' ? 'su+t ' : 'sh+t ';
   if (!proseWraps().length) return;
   var m = document.getElementById('para-ctx-menu');
   m.innerHTML = '';
   var from = offset ? 'from the next card' : 'from this card';
   [1, 2, 3, 4].forEach(function (n) {
     var b = document.createElement('button');
-    b.textContent = 's+t ' + n + (n === 1 ? ' card ' : ' cards ') + from;
-    b.onclick = function (e) { e.stopPropagation(); hideParaCtxMenu(); shoSpanAndSpeak(n, offset); };
+    b.textContent = tLabel + n + (n === 1 ? ' card ' : ' cards ') + from;
+    b.onclick = function (e) { e.stopPropagation(); hideParaCtxMenu(); shoSpanAndSpeak(n, offset, task); };
     m.appendChild(b);
   });
   m.style.display = 'flex';
@@ -6272,17 +6290,18 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   syncParaModeBtn();
   document.getElementById('para-up-btn').onclick = function () { paraNavGo(-1); };
-  // The two s+t buttons differ only in where their run starts: • acts on the
-  // current card, ↓ on the next one. Tap runs a single card, hold spans several
-  // from that same starting point.
-  function bindShoBtn(id, offset, label) {
+  // The +t buttons differ only in where their run starts and which task they
+  // run: • acts on the current card, ↓ on the next one; sh+t runs 'sho' and
+  // su+t runs 'sum'. Tap runs a single card, hold spans several from that same
+  // starting point.
+  function bindShoBtn(id, offset, label, task, verb) {
     var btn = document.getElementById(id);
     if (!btn) return;
     var st = { x: 0, y: 0 }, timer = null, long = false;
     function cancel() { clearTimeout(timer); timer = null; }
     function openMenu() {
       var r = btn.getBoundingClientRect();
-      showShoCountMenu(r.left - 240, r.top, offset);
+      showShoCountMenu(r.left - 240, r.top, offset, task);
     }
     btn.addEventListener('pointerdown', function (e) {
       st = { x: e.clientX, y: e.clientY };
@@ -6308,12 +6327,14 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     btn.onclick = function () {
       if (long) { long = false; return; }
-      shoFocusedAndSpeak(offset);
+      shoFocusedAndSpeak(offset, task);
     };
-    btn.title = 'Summary + TTS of ' + label + ' — hold to span several cards';
+    btn.title = verb + ' + TTS of ' + label + ' — hold to span several cards';
   }
-  bindShoBtn('para-sho-cur-btn', 0, 'THIS card');
-  bindShoBtn('para-sho-btn', 1, 'the NEXT card');
+  bindShoBtn('para-sho-cur-btn', 0, 'THIS card', 'sho', 'Shorter');
+  bindShoBtn('para-sho-btn', 1, 'the NEXT card', 'sho', 'Shorter');
+  bindShoBtn('para-sum-cur-btn', 0, 'THIS card', 'sum', 'Summary');
+  bindShoBtn('para-sum-btn', 1, 'the NEXT card', 'sum', 'Summary');
 
   // ▼: next paragraph on a tap. Holding it opens the multi-card TTS menu for
   // a one-off run, which is also available by holding the card text — but the
