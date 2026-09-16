@@ -2016,7 +2016,21 @@ function mirrorCap(w) { return Math.max(30, Math.round(w * 1.15)); }
 // ── LLM card ─────────────────────────────────────────────────────────────────
 // One card per source (a chapter, or a paragraph). Every task the user runs
 // becomes its own tab inside the card, so earlier results stay reachable.
-// Pressing a task's button while its tab is already active regenerates it.
+//
+// Pressing a task's button while its tab is already active runs it again. What
+// that means depends on the task, via the `more` flag:
+//   more: true  — the task picks discrete items OUT of the passage (examples,
+//                 quotes, hard words, novel points), so a second press asks for
+//                 FURTHER items and APPENDS them to what is already there. The
+//                 model is told what it already gave so it does not repeat it.
+//   another: true — the task gives a whole-passage TAKE that has no single
+//                 right answer (a witty retelling, a reading of what it means).
+//                 A second press asks for a DIFFERENT take and appends it as a
+//                 fresh numbered note, so the takes sit side by side.
+//   default     — the task restates the WHOLE passage faithfully (summary,
+//                 shorter, longer, translation, paraphrase, bullets, ELI5).
+//                 A second press is a redo: there is only ever one right answer
+//                 on screen, so the new one REPLACES the old.
 var CARD_TASKS = [
   // Length is a ratio of the source, never an absolute band: the old fixed
   // tiers (80-120 words for anything >=200) let a summary run to well over
@@ -2049,7 +2063,7 @@ var CARD_TASKS = [
         + 'clearly shorter than it. Drop detail rather than exceeding ' + cap + ' words. No preamble.';
     },
     maxWords: function (src) { return bulCap(srcWordCount(src)); } },
-  { k: 'exa', label: 'exa', title: 'Key example',
+  { k: 'exa', label: 'exa', more: true, title: 'Key example',
     prompt: function (src) {
       return bandPrompt(src, 180, 0.6, 25,
         'Pick the single most important concrete example, illustration, case or anecdote in the text '
@@ -2061,7 +2075,7 @@ var CARD_TASKS = [
     maxWords: function (src) { return exaCap(srcWordCount(src)); } },
   // Quote picker: pulls the passage's own words rather than rewriting them,
   // so it stays a citation the reader can lift, not another summary.
-  { k: 'quo', label: 'quo', title: 'Key quote', noCite: true, prompt: function (src) {
+  { k: 'quo', label: 'quo', more: true, title: 'Key quote', noCite: true, prompt: function (src) {
       return 'Pick the single most important sentence or clause in the text and quote it VERBATIM, word for '
         + 'word from the text, wrapped in double quotation marks on its own line. Choose the line that best '
         + 'carries the central claim or the most striking phrasing. Quote ONE sentence only — never several, '
@@ -2073,7 +2087,7 @@ var CARD_TASKS = [
     maxWords: function (src) { return quoCap(srcWordCount(src)); } },
   // ESL helper: picks out the hard vocabulary rather than restating the passage,
   // so it stays useful next to the summary tasks instead of duplicating them.
-  { k: 'esl', label: 'esl', title: 'Hard words', noCite: true,
+  { k: 'esl', label: 'esl', more: true, title: 'Hard words', noCite: true,
     prompt: function (src) {
       var w = srcWordCount(src), cap = listCap(w, 60);
       // Fewer entries on a short passage: eight glossed words with example
@@ -2089,7 +2103,7 @@ var CARD_TASKS = [
         + 'so in one sentence. No preamble, no citations or paragraph numbers.';
     },
     maxWords: function (src) { return listCap(srcWordCount(src), 60); } },
-  { k: 'int', label: 'int', title: 'Interpret',
+  { k: 'int', label: 'int', another: true, title: 'Interpret',
     prompt: function (src) {
       return bandPrompt(src, 140, 0.6, 25,
         'Interpret the text: what it is really getting at beneath the surface — the implication, '
@@ -2109,7 +2123,7 @@ var CARD_TASKS = [
     maxWords: function (src) { return mirrorCap(srcWordCount(src)); } },
   // noCite: a witty retelling reads badly peppered with (#N) citations, so this
   // task gets un-numbered source text and no reference chips.
-  { k: 'fun', label: 'fun', title: 'Fun', noCite: true,
+  { k: 'fun', label: 'fun', another: true, title: 'Fun', noCite: true,
     prompt: function (src) {
       return bandPrompt(src, 80, 0.5, 20,
         'Retell the text in a witty, fun, and engaging way — add a spark of humor, a surprising angle, '
@@ -2117,7 +2131,7 @@ var CARD_TASKS = [
         'Do not use paragraph numbers or citations of any kind.');
     },
     maxWords: function (src) { return funCap(srcWordCount(src)); } },
-  { k: 'nov', label: 'nov', title: 'Novel',
+  { k: 'nov', label: 'nov', more: true, title: 'Novel',
     prompt: function (src) {
       var cap = listCap(srcWordCount(src), 60);
       return 'Identify what in this passage is most likely to be new, surprising, or unfamiliar to an '
@@ -2340,6 +2354,20 @@ function generateTask(taskKey, rawSrc, o) {
     sys += '\n\nThis is a continuation: the text begins partway through, at paragraph #' +
       o.fromPnum + '. Earlier material is intentionally absent — do not recap it.';
   }
+  // A repeat press on an appending task. The model is shown what it already
+  // gave so the new pass adds to it instead of handing back the same items (or
+  // the same take) in different words.
+  if (o.priorText) {
+    sys += t.more
+      ? '\n\nYou have ALREADY given the following for this text:\n\n' + o.priorText +
+        '\n\nGive FURTHER items that are genuinely different from every one of those. ' +
+        'Do not repeat, rephrase or overlap with anything above. Follow the same format. ' +
+        'If the text holds nothing more worth adding, say exactly that in one sentence ' +
+        'instead of padding the list.'
+      : '\n\nYou have ALREADY written the following for this text:\n\n' + o.priorText +
+        '\n\nWrite a DIFFERENT one — a fresh angle, emphasis or framing that stands on ' +
+        'its own next to the above. Do not repeat or lightly reword it.';
+  }
   // Strip the [#N] paragraph markers so a no-cite task never sees numbers it
   // could echo back into its answer.
   if (o.cites && t.noCite) src = src.replace(/^\[#\d+\]\s*/gm, '');
@@ -2555,18 +2583,24 @@ function buildCard(opts) {
   }
 
   // fromPnum: continue a clipped run, dropping every paragraph before it.
-  function run(k, onDone, fromPnum) {
+  // again: a repeat press on a task whose second pass ADDS to what is there
+  // (more/another) rather than replacing it.
+  function run(k, onDone, fromPnum, again) {
     var tab = ensureTab(k);
+    var t = cardTask(k);
+    // Only the append-style tasks honour `again`; for the faithful-restatement
+    // tasks a repeat press stays a plain regenerate.
+    var adds = again && !!(t.more || t.another) && !!tab.text;
     // The body text is about to be replaced, so speech started on the old text
     // no longer describes what is on screen — stop it and drop its styling.
     if (ttsOn) stopAllTts();
     // A continuation appends to what is already there, so the tab ends up
     // holding the whole chapter across however many passes it took. A fresh
     // run (or a regenerate) starts clean.
-    var prior = fromPnum != null ? tab.text : '';
+    var prior = (fromPnum != null || adds) ? tab.text : '';
     // Re-running this task re-clips from scratch, so any continuation spawned
     // by the previous result no longer belongs to it.
-    if (fromPnum == null) delete contCards[k];
+    if (fromPnum == null && !adds) delete contCards[k];
     tab.pending = prior ? prior + '\n\nThinking…' : 'Thinking…';
     tab.clip = null;
     tab.btn.classList.remove('from-cache');
@@ -2576,6 +2610,9 @@ function buildCard(opts) {
     generateTask(k, opts.getText(), {
       cites: opts.cites,
       fromPnum: fromPnum,
+      // What the tab already holds, so the new pass adds to it instead of
+      // repeating it. Only sent on an append-style repeat press.
+      priorText: adds ? tab.text : null,
       onSource: function (src, clip, start) {
         clipInfo = clip; startPnum = start;
         // Move the reader to the end of what this run actually read, before the
@@ -2585,9 +2622,12 @@ function buildCard(opts) {
     })
       .then(function (res) {
         var out = res.text;
-        tab.text = prior
-          ? prior + '\n\n— continued from #' + fromPnum + ' —\n\n' + out
-          : out;
+        // Three ways a pass can join what is already in the tab: nothing there
+        // (take it as is), an append-style repeat (a divider, then the new
+        // note), or a clip continuation (say which paragraph it resumed at).
+        tab.text = !prior ? out
+          : adds ? prior + '\n\n— another —\n\n' + out
+          : prior + '\n\n— continued from #' + fromPnum + ' —\n\n' + out;
         out = tab.text;
         tab.pending = '';
         tab.clip = clipInfo && clipInfo.clipped
@@ -2611,16 +2651,22 @@ function buildCard(opts) {
       });
   }
   // Task buttons: new tab → generate; existing inactive tab → switch;
-  // existing active tab → regenerate.
+  // existing active tab → run again. What "again" means is the task's own
+  // choice: the item-pickers and the open-ended takes ADD to what is there,
+  // everything else REPLACES it. See the `more`/`another` flags on CARD_TASKS.
   (opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa']).forEach(function (k) {
     var t = cardTask(k);
     var b = document.createElement('button');
     b.textContent = t.label;
-    b.title = t.title + ' — press again on its tab to regenerate';
+    b.title = t.title + (t.more
+      ? ' — press again on its tab to add more'
+      : t.another
+        ? ' — press again on its tab for another one'
+        : ' — press again on its tab to regenerate');
     b.onclick = function () {
       if (!tabs[k]) run(k);
       else if (activeKey !== k) show(k);
-      else { run(k); focusCardTop(); }
+      else { run(k, null, null, true); focusCardTop(); }
     };
     actionBtns[k] = b;
     // A single-card card knows which card it sits on, so its task buttons can
@@ -2660,7 +2706,8 @@ function buildCard(opts) {
       tab.text = saved.tabs[k].text;
       tab.clip = saved.tabs[k].clip || null;
       tab.btn.classList.add('from-cache');
-      tab.btn.title = t.title + ' — saved earlier; press its task button again to regenerate';
+      tab.btn.title = t.title + ' — saved earlier; press its task button again to '
+        + (t.more ? 'add more' : t.another ? 'get another one' : 'regenerate');
     });
   })();
 
@@ -5056,14 +5103,15 @@ function selectMapNode(node, card, quiet) {
     var b = document.createElement('button');
     b.textContent = t.label;
     b.title = existing
-      ? t.title + ' — already saved; press to show it, press again to regenerate'
+      ? t.title + ' — already saved; press to show it, press again to '
+        + (t.more ? 'add more' : t.another ? 'get another one' : 'regenerate')
       : t.title;
     if (existing) b.classList.add('cur');
     b.onclick = function () {
       // First press on a saved task shows what is stored; only a press while it
       // is already on screen spends another request.
       if (existing && !(card && card.task === k)) { selectMapNode(node, existing); return; }
-      mapRunTask(node, k, status, body);
+      mapRunTask(node, k, status, body, existing);
     };
     acts.appendChild(b);
   });
@@ -5098,7 +5146,7 @@ function dropLiveCard(node, card) {
   if (live) live.remove();
 }
 
-function mapRunTask(node, k, status, body) {
+function mapRunTask(node, k, status, body, existing) {
   // A chapter task needs the chapter's numbered text and the placement rules
   // that go with it, both of which live in the reader's chapter card. Rather
   // than reproduce them, open the chapter and run it there.
@@ -5109,14 +5157,19 @@ function mapRunTask(node, k, status, body) {
     if (bar && bar.__openChapterCard) bar.__openChapterCard(k);
     return;
   }
+  var t = cardTask(k);
+  // A repeat press on an item-picker or an open-ended take adds to what is
+  // stored rather than replacing it — the same rule the reader's cards follow.
+  var prior = existing && (t.more || t.another) ? existing.text : '';
   status.hidden = false;
-  status.textContent = 'Thinking…';
-  body.textContent = node.text;
+  status.textContent = prior ? 'Thinking… (adding to what is here)' : 'Thinking…';
+  body.textContent = prior || node.text;
   // The same source and the same slot the reader's smrz button uses, so a card
   // made here and a card made there are one card, not two.
-  generateTask(k, node.text, {})
+  generateTask(k, node.text, { priorText: prior || null })
     .then(function (res) {
-      saveCardTab(node.ci, node.bidx, k, res.text, null, 'paragraph');
+      var text = prior ? prior + '\n\n— another —\n\n' + res.text : res.text;
+      saveCardTab(node.ci, node.bidx, k, text, null, 'paragraph');
       dropLiveCard(node, { bidx: node.bidx });
       status.hidden = true;
       mapSel = { node: node, card: { task: k, ci: node.ci, bidx: node.bidx } };
