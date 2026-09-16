@@ -1054,6 +1054,12 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   color: var(--tts); border-color: var(--tts);
   background: color-mix(in srgb, var(--tts) 16%, transparent);
 }
+/* A/A font-size steppers for the rail body. The size is the reader's own
+   preference, kept in cfg.mapFontPx, so it survives reopening the rail. */
+#map-detail .md-font { display: flex; gap: 2px; }
+#map-detail .md-font button { padding: 4px 7px; font-size: 12px; line-height: 1; }
+#map-detail .md-font button:first-child { font-size: 10px; }
+#map-detail .md-font button:last-child { font-size: 14px; }
 #map-detail .md-acts .md-lead { width: 100%; font-size: 11px; color: var(--faint); }
 
 /* A tab restored from storage rather than just generated. */
@@ -4897,6 +4903,21 @@ function restoreMapSelection() {
   selectMapNode(match, card, true);
 }
 
+// Font size for the map rail's body text. Kept in cfg so it persists across
+// reopens and sessions, the way the reader's own type settings do.
+var MAP_FONT_MIN = 10, MAP_FONT_MAX = 28, MAP_FONT_DEF = 13.5;
+function mapFontPx() {
+  var v = parseFloat(cfg.mapFontPx);
+  if (!isFinite(v)) return MAP_FONT_DEF;
+  return Math.min(MAP_FONT_MAX, Math.max(MAP_FONT_MIN, v));
+}
+function setMapFontPx(v) {
+  cfg.mapFontPx = Math.min(MAP_FONT_MAX, Math.max(MAP_FONT_MIN, v));
+  saveCfg();
+  var b = document.querySelector('#map-detail .md-body');
+  if (b) b.style.fontSize = cfg.mapFontPx + 'px';
+}
+
 // Speak whatever the rail is currently showing. One button toggles: a press
 // while it is speaking stops, matching the reader's card TTS.
 var mapSpeaking = false;
@@ -4975,6 +4996,17 @@ function selectMapNode(node, card, quiet) {
   };
   head.appendChild(speak);
 
+  var font = document.createElement('div');
+  font.className = 'md-font';
+  [['A', -1.5, 'Smaller text'], ['A', 1.5, 'Larger text']].forEach(function (spec) {
+    var b = document.createElement('button');
+    b.textContent = spec[0];
+    b.title = spec[2];
+    b.onclick = function () { setMapFontPx(mapFontPx() + spec[1]); };
+    font.appendChild(b);
+  });
+  head.appendChild(font);
+
   var go = document.createElement('button');
   go.textContent = node.kind === 'ch' ? 'Open →' : 'Read →';
   go.title = node.kind === 'ch'
@@ -4999,6 +5031,7 @@ function selectMapNode(node, card, quiet) {
 
   var body = document.createElement('div');
   body.className = 'md-body' + (card ? '' : ' md-src');
+  body.style.fontSize = mapFontPx() + 'px';
   body.textContent = card ? card.text : node.text;
   rail.appendChild(body);
 
