@@ -1048,6 +1048,12 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 }
 #map-detail .md-acts button { padding: 4px 9px; font-size: 12px; }
 #map-detail .md-acts button.cur { background: var(--accent-dim); border-color: var(--accent); }
+/* The rail's ▶/⏹ speak toggle, tinted like every other TTS control so it reads
+   as the same feature it is in the reader. */
+#map-detail .md-speak.on {
+  color: var(--tts); border-color: var(--tts);
+  background: color-mix(in srgb, var(--tts) 16%, transparent);
+}
 #map-detail .md-acts .md-lead { width: 100%; font-size: 11px; color: var(--faint); }
 
 /* A tab restored from storage rather than just generated. */
@@ -4879,7 +4885,7 @@ function restoreMapSelection() {
   }
   if (!match) {
     mapSel = null;
-    document.getElementById('map-detail').hidden = true;
+    hideMapDetail();
     return;
   }
   var card = null;
@@ -4891,10 +4897,52 @@ function restoreMapSelection() {
   selectMapNode(match, card, true);
 }
 
+// Speak whatever the rail is currently showing. One button toggles: a press
+// while it is speaking stops, matching the reader's card TTS.
+var mapSpeaking = false;
+function mapSpeakToggle(btn, getText) {
+  if (mapSpeaking) { stopAllTts(); mapSetSpeakBtn(btn, false); return; }
+  var text = (getText() || '').trim();
+  if (!text) return;
+  stopAllTts();
+  mapSpeaking = true;
+  mapSetSpeakBtn(btn, true);
+  var gen = ttsGen;
+  ttsSpeak(text).then(function () {
+    // A stop bumps ttsGen; without this check a stopped run would clear the
+    // button state of whatever was started after it.
+    if (gen !== ttsGen) return;
+    mapSpeaking = false;
+    mapSetSpeakBtn(btn, false);
+  }).catch(function () {
+    if (gen !== ttsGen) return;
+    mapSpeaking = false;
+    mapSetSpeakBtn(btn, false);
+  });
+}
+
+// Every path that takes the rail off screen goes through this, so speech never
+// outlives the text it is reading.
+function hideMapDetail() {
+  if (mapSpeaking) { stopAllTts(); mapSpeaking = false; }
+  var r = document.getElementById('map-detail');
+  if (r) r.hidden = true;
+}
+
+function mapSetSpeakBtn(btn, on) {
+  if (!btn || !btn.isConnected) return;
+  btn.classList.toggle('on', on);
+  btn.textContent = on ? '⏹' : '▶';
+  btn.title = on ? 'Stop reading' : 'Read this text aloud';
+}
+
 function selectMapNode(node, card, quiet) {
   var rail = document.getElementById('map-detail');
   if (!rail) return;
   clearMapSelStyles();
+  // The rail is about to be rebuilt or hidden, so whatever it was reading no
+  // longer matches what is on screen.
+  if (mapSpeaking) { stopAllTts(); mapSpeaking = false; }
   // The rail takes width out of the scroller, so opening or closing it changes
   // every measured position the link layer was drawn from.
   if (!node) { mapSel = null; rail.hidden = true; markClippedPreviews(); drawMapLinks(); return; }
@@ -4916,6 +4964,16 @@ function selectMapNode(node, card, quiet) {
     : srcWordCount(node.text) + ' words' + (node.cards.length ? ' · ' + node.cards.length + ' cards' : '');
   title.appendChild(sub);
   head.appendChild(title);
+
+  // Speak the rail's text — the generated card when one is shown, otherwise
+  // the paragraph's own words, i.e. whatever the body is displaying.
+  var speak = document.createElement('button');
+  speak.className = 'md-speak';
+  mapSetSpeakBtn(speak, false);
+  speak.onclick = function () {
+    mapSpeakToggle(speak, function () { return body.textContent; });
+  };
+  head.appendChild(speak);
 
   var go = document.createElement('button');
   go.textContent = node.kind === 'ch' ? 'Open →' : 'Read →';
@@ -5054,7 +5112,7 @@ function mapGoTo(node) {
 function setMapLevel(level) {
   mapLevel = level;
   mapSel = null;
-  document.getElementById('map-detail').hidden = true;
+  hideMapDetail();
   cfg.mapLevel = level; saveCfg();
   renderMap();
   document.getElementById('map-scroll').scrollTop = 0;
@@ -5082,7 +5140,7 @@ function setView(v) {
   if (!mapOn) {
     hideMapHover();
     closeMapFilterPanel();
-    document.getElementById('map-detail').hidden = true;
+    hideMapDetail();
   }
   cfg.view = v; saveCfg();
   if (mapOn && book) renderMap();
