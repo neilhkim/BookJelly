@@ -1416,6 +1416,26 @@ function saveLastPos(ci, bidx) {
   saveBookData(d);
 }
 
+// Reading is mostly scrolling, not focusing, so without this the saved spot
+// only moved when a card was picked by hand and a reload came back stale.
+// Records whatever card is at the top of the viewport. Writes only when the
+// card changes, so a scroll does not hit storage on every frame.
+var lastNotedBidx = -1;
+function noteVisiblePos() {
+  if (!book || chIdx < 0) return;
+  // A focused card is the better answer and is already saved; only speak for
+  // the scroll when nothing is focused.
+  if (lastActiveWrap && lastActiveWrap.isConnected) return;
+  var arr = proseWraps();
+  if (!arr.length) return;
+  var w = getVisibleWrap(arr);
+  if (!w) return;
+  var bidx = parseInt(w.getAttribute('data-bidx'), 10);
+  if (isNaN(bidx) || bidx === lastNotedBidx) return;
+  lastNotedBidx = bidx;
+  saveLastPos(chIdx, bidx);
+}
+
 // ── Generated-card storage ───────────────────────────────────────────────────
 // Card text used to live only in the DOM, so leaving a chapter threw away every
 // summary the reader had already paid for, and nothing outside the rendered
@@ -2828,7 +2848,11 @@ function refreshCardTopButtons() {
   cc.addEventListener('scroll', function () {
     if (pending) return;
     pending = true;
-    requestAnimationFrame(function () { pending = false; refreshCardTopButtons(); });
+    requestAnimationFrame(function () {
+      pending = false;
+      refreshCardTopButtons();
+      noteVisiblePos();
+    });
   }, { passive: true });
   window.addEventListener('resize', refreshCardTopButtons);
 })();
@@ -3895,7 +3919,15 @@ function renderBook(b) {
     goChapter(savedPos.ci, true);
     setTimeout(function () {
       var w = document.querySelector('#content-inner [data-bidx="' + savedPos.bidx + '"]');
-      if (w) scrollElToTop(w, false);
+      // Restoring the scroll alone left nothing focused, so the first ▲/▼ after
+      // a reload started from whatever happened to be on screen instead of the
+      // card that was being read. Focus it properly.
+      if (w) {
+        setParaFocus(w, savedPos.ci, savedPos.bidx);
+        // setParaFocus scrolls smoothly, which on load would animate down from
+        // the top of the chapter. Land there outright instead.
+        scrollElToTop(w, false);
+      }
     }, 80);
   } else {
     goChapter(0);
@@ -3916,6 +3948,9 @@ function goChapter(i, skipScrollReset) {
   stopAllTts();
   clearParaFocus();
   lastActiveWrap = null; lastActiveCi = -1; lastActiveBidx = -1;
+  // Card numbers restart per chapter, so a stale value here would swallow the
+  // first scroll note in the new chapter if the numbers happened to match.
+  lastNotedBidx = -1;
   updateParaNav();
   chIdx = i;
   var ch = book.chapters[i];
