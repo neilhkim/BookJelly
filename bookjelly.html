@@ -1039,7 +1039,17 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 }
 #map-detail .md-title { flex: 1; min-width: 0; font-weight: 600; font-size: 13.5px; }
 #map-detail .md-title small { display: block; font-weight: 400; font-size: 11.5px; color: var(--faint); }
-#map-detail .md-body { flex: 1; min-height: 0; overflow-y: auto; padding: 13px 14px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; }
+#map-detail .md-body {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 13px 14px;
+  font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; cursor: pointer;
+}
+/* Speaking, started from the button or the text itself. Matches the reader's
+   left-bar marking for a paragraph being read. */
+#map-detail .md-body.speaking {
+  border-left: 3px solid var(--tts);
+  padding-left: 11px;
+  background: color-mix(in srgb, var(--tts) 8%, transparent);
+}
 #map-detail .md-src { color: var(--dim); }
 #map-detail .md-status { color: var(--accent); font-size: 12.5px; padding: 0 14px 8px; }
 #map-detail .md-acts {
@@ -1049,7 +1059,18 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 #map-detail .md-acts button { padding: 4px 9px; font-size: 12px; }
 #map-detail .md-acts button.cur { background: var(--accent-dim); border-color: var(--accent); }
 /* The rail's ▶/⏹ speak toggle, tinted like every other TTS control so it reads
-   as the same feature it is in the reader. */
+   as the same feature it is in the reader. Tinted at rest too, or a lone ▶ in
+   the head row is easy to miss. */
+#map-detail .md-speak {
+  flex: 0 0 auto; padding: 4px 9px; font-size: 14px; line-height: 1;
+  border-color: color-mix(in srgb, var(--tts) 55%, transparent);
+  color: var(--tts);
+  background: color-mix(in srgb, var(--tts) 10%, transparent);
+}
+#map-detail .md-speak:hover {
+  border-color: var(--tts);
+  background: color-mix(in srgb, var(--tts) 18%, transparent);
+}
 #map-detail .md-speak.on {
   color: var(--tts); border-color: var(--tts);
   background: color-mix(in srgb, var(--tts) 16%, transparent);
@@ -4969,30 +4990,41 @@ function setMapFontPx(v) {
 // while it is speaking stops, matching the reader's card TTS.
 var mapSpeaking = false;
 function mapSpeakToggle(btn, getText) {
-  if (mapSpeaking) { stopAllTts(); mapSetSpeakBtn(btn, false); return; }
+  if (mapSpeaking) {
+    stopAllTts(); mapSpeaking = false;
+    mapSetSpeakBtn(btn, false); mapSetBodySpeaking(false);
+    return;
+  }
   var text = (getText() || '').trim();
   if (!text) return;
   stopAllTts();
   mapSpeaking = true;
-  mapSetSpeakBtn(btn, true);
+  mapSetSpeakBtn(btn, true); mapSetBodySpeaking(true);
   var gen = ttsGen;
   ttsSpeak(text).then(function () {
     // A stop bumps ttsGen; without this check a stopped run would clear the
     // button state of whatever was started after it.
     if (gen !== ttsGen) return;
     mapSpeaking = false;
-    mapSetSpeakBtn(btn, false);
+    mapSetSpeakBtn(btn, false); mapSetBodySpeaking(false);
   }).catch(function () {
     if (gen !== ttsGen) return;
     mapSpeaking = false;
-    mapSetSpeakBtn(btn, false);
+    mapSetSpeakBtn(btn, false); mapSetBodySpeaking(false);
   });
+}
+
+// Mark the rail body while it is being read. Keyed off the rail, not the
+// button, so the stop paths can clear it even after a rebuild.
+function mapSetBodySpeaking(on) {
+  var b = document.querySelector('#map-detail .md-body');
+  if (b) b.classList.toggle('speaking', on);
 }
 
 // Every path that takes the rail off screen goes through this, so speech never
 // outlives the text it is reading.
 function hideMapDetail() {
-  if (mapSpeaking) { stopAllTts(); mapSpeaking = false; }
+  if (mapSpeaking) { stopAllTts(); mapSpeaking = false; mapSetBodySpeaking(false); }
   var r = document.getElementById('map-detail');
   if (r) r.hidden = true;
 }
@@ -5010,7 +5042,7 @@ function selectMapNode(node, card, quiet) {
   clearMapSelStyles();
   // The rail is about to be rebuilt or hidden, so whatever it was reading no
   // longer matches what is on screen.
-  if (mapSpeaking) { stopAllTts(); mapSpeaking = false; }
+  if (mapSpeaking) { stopAllTts(); mapSpeaking = false; mapSetBodySpeaking(false); }
   // The rail takes width out of the scroller, so opening or closing it changes
   // every measured position the link layer was drawn from.
   if (!node) { mapSel = null; rail.hidden = true; markClippedPreviews(); drawMapLinks(); return; }
@@ -5080,6 +5112,15 @@ function selectMapNode(node, card, quiet) {
   body.className = 'md-body' + (card ? '' : ' md-src');
   body.style.fontSize = mapFontPx() + 'px';
   body.textContent = card ? card.text : node.text;
+  // Clicking the text reads it aloud, the same as in the reader. Shares the
+  // head button's toggle, so either one stops what the other started.
+  body.onclick = function () {
+    // A click that only ends a text selection is the reader picking words out,
+    // not asking to hear them.
+    var sel = window.getSelection();
+    if (sel && !sel.isCollapsed && body.contains(sel.anchorNode)) return;
+    mapSpeakToggle(speak, function () { return body.textContent; });
+  };
   rail.appendChild(body);
 
   var status = document.createElement('div');
@@ -5158,6 +5199,12 @@ function mapRunTask(node, k, status, body, existing) {
     return;
   }
   var t = cardTask(k);
+  // The body text is about to be replaced, so stop any reading of the old text.
+  if (mapSpeaking) {
+    stopAllTts(); mapSpeaking = false;
+    mapSetSpeakBtn(document.querySelector('#map-detail .md-speak'), false);
+    mapSetBodySpeaking(false);
+  }
   // A repeat press on an item-picker or an open-ended take adds to what is
   // stored rather than replacing it — the same rule the reader's cards follow.
   var prior = existing && (t.more || t.another) ? existing.text : '';
