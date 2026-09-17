@@ -838,7 +838,9 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   background: color-mix(in srgb, var(--card) 45%, transparent);
   transition: background .15s, color .15s;
 }
-#para-nav #para-cardend-btn { font-size: 15px; }
+/* "c⤓" — the c marks it as the CARD's end, not the chapter's. Two glyphs in a
+   36px circle, so a step down from the single-arrow size. */
+#para-nav #para-cardend-btn { font-size: 13px; font-weight: 600; letter-spacing: -.02em; }
 #para-nav #para-goto-btn { font-size: 13px; font-weight: 600; }
 #para-nav #para-cardend-btn:hover:not(:disabled),
 #para-nav #para-goto-btn:hover:not(:disabled) { color: var(--text); background: var(--bg2); }
@@ -1216,7 +1218,7 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   <button id="para-sum-cur-btn" title="Summary + TTS of THIS card — hold to span several" disabled>su+t •</button>
   <button id="para-sum-btn" title="Summary + TTS of the NEXT card — hold to span several" disabled>su+t ↓</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
-  <button id="para-cardend-btn" title="Scroll to the end of this card" disabled>⤓</button>
+  <button id="para-cardend-btn" title="Scroll to the end of this card" disabled>c⤓</button>
   <button id="para-goto-btn" title="Go to card…" disabled>#→</button>
   <button id="tts-stop-btn" title="Stop all speech">⏹</button>
   <button id="font-inc-btn" title="Increase font size">A+</button>
