@@ -107,15 +107,15 @@ select, input[type=text], input[type=password] {
 }
 #settings-panel[hidden] { display: none; }
 #settings-panel h3 {
-  width: 100%; font-size: 10.5px; text-transform: uppercase;
+  width: 100%; font-size: 12.5px; text-transform: uppercase;
   letter-spacing: .08em; color: var(--faint); margin-top: 6px;
 }
 #settings-panel h3:first-child { margin-top: 0; }
-.cfg-row { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.cfg-row { display: flex; align-items: center; gap: 6px; font-size: 15px; }
 .cfg-row label { color: var(--dim); white-space: nowrap; }
-.cfg-row select, .cfg-row input { font-size: 13px; padding: 4px 8px; width: 170px; }
+.cfg-row select, .cfg-row input { font-size: 15px; padding: 5px 9px; width: 190px; }
 .cfg-row input[type=range] { width: 100px; padding: 0; }
-.cfg-row .val { font-size: 12px; color: var(--dim); min-width: 30px; }
+.cfg-row .val { font-size: 14px; color: var(--dim); min-width: 34px; }
 /* Stepper replaces a slider where only a fixed list of values is allowed —
    the readout is the value, so it never drifts from what the buttons set. */
 .cfg-stepper { display: flex; align-items: center; gap: 4px; }
@@ -125,7 +125,7 @@ select, input[type=text], input[type=password] {
 }
 .cfg-stepper button:disabled { opacity: .3; }
 .cfg-stepper .val {
-  min-width: 56px; text-align: center; font-size: 13px; color: var(--text);
+  min-width: 60px; text-align: center; font-size: 15px; color: var(--text);
   font-variant-numeric: tabular-nums; font-weight: 600;
 }
 
@@ -313,7 +313,7 @@ body.multi-col #content-inner > .para-wrap.para-focused {
    paragraph rather than as one more thing to press. Matches .card-wc's quiet
    --dim treatment: secondary to the buttons, but still above 2:1 contrast. */
 .para-wc {
-  flex: 0 0 auto; margin-left: auto; font-size: 10.5px; color: var(--dim);
+  flex: 0 0 auto; margin-left: auto; font-size: 13.5px; color: var(--dim);
   letter-spacing: .02em; user-select: none; white-space: nowrap;
   padding-left: 6px; font-variant-numeric: tabular-nums;
 }
@@ -769,6 +769,10 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 #para-nav button:hover:not(:disabled) { background: var(--bg2); border-color: var(--accent-dim); }
+/* Settings ▸ Navigation ▸ "Task buttons" picks one task, so only that pair
+   (• and ↓) shows. Both pairs at once crowds the rail. */
+body.task-sho #para-sum-cur-btn, body.task-sho #para-sum-btn,
+body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
 /* Navigation arrows: large, always accent-colored (never inverted — an inverted
    glyph looked "black" after a click left the button in its hover state). */
 #para-nav #para-up-btn, #para-nav #para-dn-btn {
@@ -1096,31 +1100,31 @@ body.nav-left:has(#sidebar.collapsed) #para-nav { left: 14px; }
 
 /* Filter popover, hung under its button in the map bar. */
 #map-bar { position: relative; }
-#map-filter-btn { flex: 0 0 auto; padding: 5px 11px; font-size: 12.5px; color: var(--dim); white-space: nowrap; }
+#map-filter-btn { flex: 0 0 auto; padding: 5px 11px; font-size: 14px; color: var(--dim); white-space: nowrap; }
 #map-filter-btn.on { background: var(--accent-dim); color: var(--text); border-color: var(--accent); }
 #map-filter-panel {
   position: absolute; z-index: 58; top: calc(100% + 6px); right: 14px;
-  width: 300px; max-height: 70vh; overflow-y: auto;
+  width: 330px; max-height: 70vh; overflow-y: auto;
   background: var(--card); border: 1px solid var(--line); border-radius: 10px;
   box-shadow: var(--sh); padding: 10px 12px 8px;
 }
 #map-filter-panel[hidden] { display: none; }
-.mf-mode { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); margin-bottom: 9px; }
-.mf-mode .map-seg button { padding: 3px 9px; font-size: 11.5px; }
-.mf-group { font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); margin: 9px 0 5px; }
+.mf-mode { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--dim); margin-bottom: 9px; }
+.mf-mode .map-seg button { padding: 4px 10px; font-size: 13.5px; }
+.mf-group { font-size: 12.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); margin: 9px 0 5px; }
 .mf-items { display: flex; flex-wrap: wrap; gap: 4px; }
 .mf-item {
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 8px; font-size: 12px; border-radius: 6px; color: var(--dim);
+  padding: 4px 9px; font-size: 14px; border-radius: 6px; color: var(--dim);
 }
 .mf-item.on { background: var(--accent-dim); border-color: var(--accent); color: var(--text); }
 /* Nothing in the book carries this trait, so ticking it can only empty the map.
    Dimmed rather than disabled: the count is the useful part of the answer. */
 .mf-item.empty { opacity: .45; }
-.mf-count { font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.mf-count { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .mf-item.on .mf-count { color: var(--text); }
 .mf-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--line); }
-.mf-foot button { padding: 4px 11px; font-size: 12px; }
+.mf-foot button { padding: 5px 12px; font-size: 14px; }
 
 .map-empty { color: var(--faint); font-size: 13px; padding: 26px 4px; }
 </style>
@@ -6090,6 +6094,12 @@ function applyNavSide(side) {
   document.body.classList.toggle('nav-left', side === 'left');
 }
 
+// Show only the chosen task's • / ↓ buttons in the para-nav rail.
+function applyParaTask(v) {
+  document.body.classList.toggle('task-sho', v !== 'sum');
+  document.body.classList.toggle('task-sum', v === 'sum');
+}
+
 function buildSettings() {
   var panel = document.getElementById('settings-panel');
   function row(label, inp, id) {
@@ -6306,6 +6316,10 @@ function buildSettings() {
     function (v) { document.body.classList.toggle('hide-notes', v !== 'show'); }));
   document.body.classList.toggle('hide-notes', (cfg.showNotes || 'hide') !== 'show');
   h('Navigation');
+  // Only one task pair fits comfortably in the rail, so pick which one shows.
+  row('Task buttons', sel('paraTask',
+    [['sho', 'sh+t (Shorter)'], ['sum', 'su+t (Summary)']], 'sho', applyParaTask));
+  applyParaTask(cfg.paraTask || 'sho');
   var navSel = sel('paraNavMode', [['focus', 'Focus (jump & highlight)'], ['tts', 'TTS (read aloud)']], 'focus',
     function () { syncParaModeBtn(); });
   navSel.id = 'cfg-paranav-sel';
