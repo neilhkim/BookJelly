@@ -1607,16 +1607,48 @@ function stopAllTts() {
   ttsIsPaused = false;
 }
 
-// The element inside a wrap that holds its readable text (headings included).
-var BLOCK_SEL = 'p, blockquote, h1, h2, h3, h4, h5, h6';
+// The element inside a wrap that holds its readable text (headings and lists
+// included). Lists are prose too: a numbered list of steps is as much part of
+// the chapter as the paragraph introducing it, so it must reach TTS and the LLM.
+var BLOCK_SEL = 'p, blockquote, h1, h2, h3, h4, h5, h6, ul, ol';
 function blockOf(wrap) { return wrap.querySelector(BLOCK_SEL) || wrap.firstElementChild; }
+// Readable text of a block. A list needs its items separated: <li>First</li>
+// <li>Second</li> has textContent "FirstSecond" when the source has no
+// whitespace between the tags, which TTS reads as one run-on word. Joining with
+// newlines also gives the LLM the list's shape.
+function blockText(el) {
+  if (!el) return '';
+  var tag = el.tagName && el.tagName.toLowerCase();
+  if (tag === 'ul' || tag === 'ol') {
+    var items = Array.prototype.map.call(el.children, function (li, i) {
+      var t = li.textContent.trim();
+      if (!t) return '';
+      return (tag === 'ol' ? (i + 1) + '. ' : '• ') + t;
+    }).filter(Boolean);
+    if (items.length) return items.join('\n');
+  }
+  return el.textContent;
+}
+// Tags that become numbered .prose wraps — the reading chain TTS and the LLM
+// walk. Kept in step with BLOCK_SEL.
+var PROSE_TAGS = /^(p|blockquote|ul|ol|h[1-6])$/;
+// A block nested inside another block (a list inside an <li>, a <p> inside a
+// <blockquote>) is already carried by its ancestor's clone, so taking it again
+// would render and number the same text twice.
+var BLOCK_Q = 'p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, table, figure, img';
+function isNestedBlock(blk, root) {
+  for (var el = blk.parentElement; el && el !== root; el = el.parentElement) {
+    if (el.matches(BLOCK_Q)) return true;
+  }
+  return false;
+}
 
 function speakWrap(wrap, textEl) {
   paraFocusDetached = false;
   if (wrap.classList.contains('tts-initiated')) { stopAllTts(); return; }
   stopAllTts();
   wrap.classList.add('speaking', 'tts-initiated'); currentSpeakingWrap = wrap;
-  ttsSpeak((textEl || wrap.querySelector('p, blockquote') || wrap).textContent)
+  ttsSpeak(blockText(textEl || blockOf(wrap) || wrap))
     .then(function () {
       wrap.classList.remove('speaking', 'paused');
       if (currentSpeakingWrap === wrap) currentSpeakingWrap = null;
@@ -1652,7 +1684,7 @@ function startParaChainTts(wrap, remaining) {
   // While the reader has browsed away with ▲/▼, the chain keeps reading but
   // stops dragging the viewport back to whatever it is speaking.
   if (!paraFocusDetached) scrollElToTop(wrap, true);
-  ttsSpeak((wrap.querySelector('p, blockquote') || wrap.firstElementChild).textContent)
+  ttsSpeak(blockText(blockOf(wrap)))
     .then(function () {
       wrap.classList.remove('speaking', 'paused');
       if (gen !== ttsGen) return;
@@ -2331,8 +2363,7 @@ function wrapByParaNum(n) {
 function numberedText(wraps) {
   var out = [];
   wraps.forEach(function (w) {
-    var p = w.querySelector('p, blockquote, h1, h2, h3, h4, h5, h6');
-    var t = p && p.textContent.trim();
+    var t = blockText(blockOf(w)).trim();
     if (t) out.push('[#' + w.dataset.pnum + '] ' + t);
   });
   return out.join('\n\n');
@@ -3705,11 +3736,11 @@ function toggleParaHighlight(ci, bidx, wrap) {
   } else {
     arr.push(bidx);
     wrap.classList.add('para-hl');
-    var p = wrap.querySelector('p, blockquote');
+    var p = blockOf(wrap);
     if (p) {
       if (!d.paraHlText) d.paraHlText = {};
       if (!d.paraHlText[ci]) d.paraHlText[ci] = {};
-      d.paraHlText[ci][bidx] = p.textContent.trim().slice(0, 300);
+      d.paraHlText[ci][bidx] = blockText(p).trim().slice(0, 300);
     }
   }
   saveBookData(d);
@@ -4047,7 +4078,7 @@ function goChapter(i, skipScrollReset) {
   }
   inner.appendChild(sumBar);
 
-  var blocks = ch.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, table, figure, img');
+  var blocks = ch.body.querySelectorAll(BLOCK_Q);
   var bidx = 0;
   // Reader-facing paragraph number: 1-based, counts only prose wraps so the
   // sequence the user sees has no gaps where images/tables were skipped.
@@ -4061,6 +4092,7 @@ function goChapter(i, skipScrollReset) {
     inner.appendChild(fb);
   } else {
     blocks.forEach(function (blk) {
+      if (isNestedBlock(blk, ch.body)) return;
       if (!blk.textContent.trim() && blk.tagName.toLowerCase() !== 'img' && blk.tagName.toLowerCase() !== 'figure') return;
       var tag = blk.tagName.toLowerCase();
       var wrap = document.createElement('div');
@@ -4079,7 +4111,7 @@ function goChapter(i, skipScrollReset) {
       var isSubstantial = !isHeading && wordCount >= MIN_WORDS_FOR_TOOLS;
       if (isSubstantial) substantialCount++;
 
-      if ((tag === 'p' || tag === 'blockquote' || isHeading) && paraText) {
+      if (PROSE_TAGS.test(tag) && paraText) {
         wrap.classList.add('prose');
         var currentPnum = ++pnum;
         wrap.dataset.pnum = currentPnum;
@@ -4400,14 +4432,15 @@ var MAP_PITCH = { 1: 0, 2: 50, 3: 30 };
 function chapterParas(ch) {
   var out = [];
   if (!ch || !ch.body) return out;
-  var blocks = ch.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol, table, figure, img');
+  var blocks = ch.body.querySelectorAll(BLOCK_Q);
   var bidx = 0, pnum = 0;
   Array.prototype.forEach.call(blocks, function (blk) {
     var tag = blk.tagName.toLowerCase();
+    if (isNestedBlock(blk, ch.body)) return;
     if (!blk.textContent.trim() && tag !== 'img' && tag !== 'figure') return;
     var cur = bidx++;
-    var text = blk.textContent.trim();
-    if ((tag === 'p' || tag === 'blockquote' || /^h[1-6]$/.test(tag)) && text) {
+    var text = blockText(blk).trim();
+    if (PROSE_TAGS.test(tag) && text) {
       out.push({ pnum: ++pnum, bidx: cur, text: text });
     }
   });
@@ -4484,7 +4517,6 @@ function buildMapNodes() {
     });
   } else {
     proseWraps().forEach(function (w) {
-      var blk = blockOf(w);
       var bidx = parseInt(w.dataset.bidx, 10);
       var cards = savedTasksForPara(chIdx, bidx, store).map(function (c) {
         return { task: c.task, ci: chIdx, bidx: c.bidx, text: c.text };
@@ -4492,7 +4524,7 @@ function buildMapNodes() {
       nodes.push({
         kind: 'para', ci: chIdx, bidx: bidx, wrap: w,
         label: '#' + w.dataset.pnum, pnum: parseInt(w.dataset.pnum, 10),
-        text: blk ? blk.textContent.trim() : '',
+        text: blockText(blockOf(w)).trim(),
         cards: cards, hasCards: !!cards.length,
         traits: paraTraits(chIdx, bidx, cards),
         tags: paraTags(chIdx, bidx),
@@ -5708,7 +5740,7 @@ function shoFocusedAndSpeak(offset, task) {
   var card = wrap.querySelector('.card-para');
   if (!card) {
     card = buildCard({
-      getText: function () { return block.textContent; },
+      getText: function () { return blockText(block); },
       ci: chIdx, bidx: bidx, srcLabel: 'paragraph',
       buttons: CARD_BUTTONS,
       inline: true,
@@ -5952,8 +5984,7 @@ function gotoSetValue(n, fromSlider) {
   if (!fromSlider || document.activeElement !== numEl) numEl.value = n;
   slider.value = n;
   var w = wrapByParaNum(n);
-  var blk = w && blockOf(w);
-  var text = blk ? blk.textContent.trim() : '';
+  var text = w ? blockText(blockOf(w)).trim() : '';
   prev.classList.toggle('miss', !text);
   prev.textContent = text ? text.slice(0, 140) : 'No card #' + n;
   return n;
