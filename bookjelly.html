@@ -100,10 +100,14 @@ select, input[type=text], input[type=password] {
 }
 
 /* ── Settings ── */
+/* Capped rather than free-growing: the panel is a child of the full-height
+   #app column, so without a max-height a tall settings list pushes the reading
+   view off screen instead of scrolling. 60vh leaves the book visible behind it. */
 #settings-panel {
   background: var(--bg2); border-bottom: 1px solid var(--line);
   padding: 10px 16px; flex: 0 0 auto;
   display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
+  max-height: 60vh; overflow-y: auto; overscroll-behavior: contain;
 }
 #settings-panel[hidden] { display: none; }
 #settings-panel h3 {
@@ -111,6 +115,13 @@ select, input[type=text], input[type=password] {
   letter-spacing: .08em; color: var(--faint); margin-top: 6px;
 }
 #settings-panel h3:first-child { margin-top: 0; }
+/* Sticky so it stays reachable once the panel scrolls; the background hides
+   rows sliding under it. */
+.cfg-close {
+  position: sticky; bottom: -8px; z-index: 2;
+  width: 100%; margin-top: 14px; font-size: 15px; padding: 7px 0;
+  background: var(--bg2); border-top: 1px solid var(--line);
+}
 .cfg-row { display: flex; align-items: center; gap: 6px; font-size: 15px; }
 .cfg-row label { color: var(--dim); white-space: nowrap; }
 .cfg-row select, .cfg-row input { font-size: 15px; padding: 5px 9px; width: 190px; }
@@ -6344,7 +6355,7 @@ function buildSettings() {
 
   var closeCfgBtn = document.createElement('button');
   closeCfgBtn.textContent = '✕ Close Settings';
-  closeCfgBtn.style.cssText = 'width:100%;margin-top:14px;margin-bottom:4px;font-size:13px;';
+  closeCfgBtn.className = 'cfg-close';
   closeCfgBtn.onclick = function () { document.getElementById('settings-panel').hidden = true; };
   panel.appendChild(closeCfgBtn);
 
