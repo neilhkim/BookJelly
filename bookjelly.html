@@ -1961,6 +1961,16 @@ function srcWordCount(src) {
   var t = String(src || '').replace(/^\[#\d+\]\s*/gm, '').trim();
   return t ? t.split(/\s+/).length : 0;
 }
+// Summaries are read in sequence, one card per paragraph, so a card that drops
+// the original's connective cues leaves the reader unable to tell how the
+// paragraph sits against its neighbours. Keep the hinges ("Therefore,",
+// "But,", "Examples are as follows:") in the same position they held in the
+// source - they are cheap in words and carry the argument's shape.
+var FLOW_RULE = ' Keep the connective cues in the text: if it opens by linking back to what came '
+  + 'before ("Therefore,", "But,", "In contrast,") or ends by pointing forward ("Examples are as '
+  + 'follows:", "This raises a further problem:"), carry that same signal over in the same place, '
+  + 'worded as the original words it. These cues survive even when the detail around them is cut.';
+
 // Build the summary instruction for a given source, as a hard ratio.
 function sumCap(w) {
   // A third, floored so a very short passage still gets a usable sentence —
@@ -1977,7 +1987,7 @@ function sumLengthPrompt(src) {
     + 'The original is ' + w + ' words, and your summary MUST be substantially shorter than it — '
     + 'no more than a third of its length. Compress aggressively: keep only the main point and drop '
     + 'detail, examples, and repetition. Shorter than the target is fine; longer than ' + cap
-    + ' words is not. Plain prose, no preamble.';
+    + ' words is not. Plain prose, no preamble.' + FLOW_RULE;
 }
 
 // "Shorter" and "Longer" are relative to the regular summary, not to absolute
@@ -1999,7 +2009,7 @@ function shoLengthPrompt(src) {
   return 'Summarize the text in at most ' + cap + ' words; aim for about ' + target + ' words. '
     + 'This is a deliberately terse summary: state only the single main point and drop everything '
     + 'else. Shorter than the target is fine; longer than ' + cap + ' words is not. '
-    + 'Plain prose, no preamble.';
+    + 'Plain prose, no preamble.' + FLOW_RULE;
 }
 // "Longer" is a floor, and it must not exceed the source — a "summary" longer
 // than the original is the failure this guards against. On a passage too short
@@ -2030,7 +2040,7 @@ function lonLengthPrompt(src) {
     + 'This is the expansive summary: at least ' + lo + ' words, so keep the supporting detail, '
     + 'the reasoning and the key examples rather than only the headline point. Do not pad with '
     + 'repetition or restatement to reach the length, and do not exceed ' + hi + ' words. '
-    + 'Plain prose, no preamble.';
+    + 'Plain prose, no preamble.' + FLOW_RULE;
 }
 
 // ── Caps for the non-summary tasks ───────────────────────────────────────────
@@ -2475,7 +2485,8 @@ function generateTask(taskKey, rawSrc, o) {
     if (!over && !under) return Promise.resolve(out);
     var note = over
       ? 'Your previous attempt was ' + n + ' words, over the ' + hi +
-        '-word limit. Rewrite it in ' + hi + ' words or fewer. Cut detail until it fits.'
+        '-word limit. Rewrite it in ' + hi + ' words or fewer. Cut detail until it fits, ' +
+        'but keep the connective cues.'
       : 'Your previous attempt was only ' + n + ' words, under the ' + lo +
         '-word minimum. Rewrite it at ' + lo + ' words or more, adding the supporting detail, ' +
         'reasoning and examples you left out. Do not pad with repetition.';
