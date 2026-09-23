@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>BookJelly</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='jelly' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%236ea8fe'/%3E%3Cstop offset='100%25' stop-color='%23a78bfa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='3' width='20' height='26' rx='4' ry='4' fill='url(%23jelly)'/%3E%3Crect x='6' y='5' width='16' height='22' rx='2.5' ry='2.5' fill='%231b2029' opacity='.55'/%3E%3Crect x='9' y='9' width='10' height='1.5' rx='1' fill='%23e6e9ef' opacity='.8'/%3E%3Crect x='9' y='13' width='10' height='1.5' rx='1' fill='%23e6e9ef' opacity='.8'/%3E%3Crect x='9' y='17' width='7' height='1.5' rx='1' fill='%23e6e9ef' opacity='.8'/%3E%3Cellipse cx='24' cy='6' rx='5' ry='5' fill='%23f7c948' opacity='.92'/%3E%3Cellipse cx='24' cy='6' rx='3.2' ry='3.2' fill='%23ffed8a' opacity='.7'/%3E%3C/svg%3E">
 <style>
@@ -26,6 +26,8 @@ body {
   font: 15px/1.65 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   background: var(--bg); color: var(--text);
   overflow: hidden; -webkit-text-size-adjust: 100%;
+  /* No page pinch zoom; inner scrollers still pan. */
+  touch-action: pan-x pan-y; overscroll-behavior: none;
 }
 button {
   font: inherit; color: inherit; background: none;
@@ -40,7 +42,8 @@ select, input[type=text], input[type=password] {
 }
 
 /* ── App ── */
-#app { display: flex; flex-direction: column; height: 100%; }
+/* Fixed to the viewport so nothing inside can make the page itself pan. */
+#app { display: flex; flex-direction: column; position: fixed; inset: 0; overflow: hidden; }
 
 /* ── Toolbar ── */
 #toolbar {
@@ -102,12 +105,13 @@ select, input[type=text], input[type=password] {
 /* ── Settings ── */
 /* Capped rather than free-growing: the panel is a child of the full-height
    #app column, so without a max-height a tall settings list pushes the reading
-   view off screen instead of scrolling. 60vh leaves the book visible behind it. */
+   view off screen instead of scrolling. 60% of #app, not 60vh: vh counts the
+   full screen, so on a phone it overflowed the window. */
 #settings-panel {
   background: var(--bg2); border-bottom: 1px solid var(--line);
   padding: 10px 16px; flex: 0 0 auto;
   display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
-  max-height: 60vh; overflow-y: auto; overscroll-behavior: contain;
+  max-height: 60%; overflow-y: auto; overscroll-behavior: contain;
 }
 #settings-panel[hidden] { display: none; }
 #settings-panel h3 {
