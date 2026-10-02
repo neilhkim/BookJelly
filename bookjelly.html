@@ -377,6 +377,8 @@ body.multi-col #content-inner > .para-wrap.para-focused {
   color: var(--fav); border-color: var(--fav);
 }
 /* ── Card truncation notice + continue button ── */
+/* display: flex would otherwise override the hidden attribute. */
+.card-clip[hidden], .card-refs[hidden], .card-ask[hidden] { display: none; }
 .card-clip {
   display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline;
   margin-bottom: 8px; padding: 5px 8px; border-radius: 6px;
