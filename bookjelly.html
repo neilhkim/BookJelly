@@ -503,10 +503,14 @@ mark.hl:hover { background: color-mix(in srgb, var(--fav) 50%, transparent); }
 #goto-num::-webkit-outer-spin-button,
 #goto-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 #goto-num { -moz-appearance: textfield; }
-#goto-minus, #goto-plus {
-  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 8px;
-  font-size: 20px; line-height: 1;
+#goto-panel .goto-jumps .goto-edge { font-size: 22px; line-height: 1; padding: 6px 4px; }
+#goto-marks { display: flex; flex-direction: column; gap: 3px; max-height: 30vh; overflow-y: auto; }
+#goto-marks:empty { display: none; }
+#goto-marks button {
+  text-align: left; font-size: 12px; padding: 4px 8px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; color: var(--dim);
 }
+#goto-marks button:hover { color: var(--text); }
 #goto-slider { width: 100%; accent-color: var(--accent); margin: 0; }
 /* Live preview of the card the current number lands on, so the reader can aim
    without committing to the jump. */
@@ -907,18 +911,14 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
   background: color-mix(in srgb, var(--tts) 18%, transparent);
   border-color: var(--tts); color: var(--tts);
 }
-/* End-of-card and go-to-card: the quieter pair. Glyph muted, outline full. */
-#para-nav #para-cardend-btn, #para-nav #para-goto-btn {
+/* Go-to-card: quieter than the arrows. Glyph muted, outline full. */
+#para-nav #para-goto-btn {
   width: 36px; height: 36px;
   color: color-mix(in srgb, var(--text) 45%, transparent);
   background: color-mix(in srgb, var(--card) 45%, transparent);
   transition: background .15s, color .15s;
 }
-/* "c⤓" — the c marks it as the CARD's end, not the chapter's. Two glyphs in a
-   36px circle, so a step down from the single-arrow size. */
-#para-nav #para-cardend-btn { font-size: 13px; font-weight: 600; letter-spacing: -.02em; }
 #para-nav #para-goto-btn { font-size: 13px; font-weight: 600; }
-#para-nav #para-cardend-btn:hover:not(:disabled),
 #para-nav #para-goto-btn:hover:not(:disabled) { color: var(--text); background: var(--bg2); }
 /* Short-summary-and-TTS pair: small, accent-tinted like the AI cards. • acts on
    the current card, ↓ on the next one. */
@@ -1305,7 +1305,6 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
   <button id="para-sum-cur-btn" title="Summary + TTS of THIS card — hold to span several" disabled>su+t •</button>
   <button id="para-sum-btn" title="Summary + TTS of the NEXT card — hold to span several" disabled>su+t ↓</button>
   <button id="para-dn-btn" title="Next paragraph" disabled>▼</button>
-  <button id="para-cardend-btn" title="Scroll to the end of this card" disabled>c⤓</button>
   <button id="para-goto-btn" title="Go to card…" disabled>#→</button>
   <button id="tts-stop-btn" title="Stop all speech">⏹</button>
   <button id="font-inc-btn" title="Increase font size">A+</button>
@@ -1326,18 +1325,17 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
 <!-- Go-to-card panel -->
 <div id="goto-panel" hidden>
   <div class="goto-row">
-    <button id="goto-minus" title="Previous card">−</button>
     <input id="goto-num" type="number" inputmode="numeric" pattern="[0-9]*" min="1" step="1"
            autocomplete="off" aria-label="Card number">
-    <button id="goto-plus" title="Next card">+</button>
   </div>
   <input id="goto-slider" type="range" min="1" step="1" aria-label="Scrub to card">
   <div id="goto-preview"></div>
   <div class="goto-row goto-jumps">
-    <button id="goto-first">⤒ First</button>
-    <button id="goto-last">⤓ Last</button>
+    <button id="goto-first" class="goto-edge" title="First card" aria-label="First card">⤒</button>
+    <button id="goto-last" class="goto-edge" title="Last card" aria-label="Last card">⤓</button>
     <button id="goto-back" disabled>↩ Back</button>
   </div>
+  <div id="goto-marks"></div>
   <div class="goto-row goto-go">
     <button id="goto-cancel">Cancel</button>
     <button id="goto-ok">Go</button>
@@ -6284,8 +6282,6 @@ function updateParaNav() {
   // Go-to only needs *some* card to exist — it doesn't depend on anything
   // being focused, visible or spoken, so it's gated on that alone.
   if (gotoBtn) gotoBtn.disabled = !wraps.length;
-  var endBtn2 = document.getElementById('para-cardend-btn');
-  if (endBtn2) endBtn2.disabled = !wraps.length;
   if (!wraps.length) {
     upBtn.disabled = true; dnBtn.disabled = true;
     if (shoBtn) shoBtn.disabled = true;
@@ -6791,8 +6787,8 @@ function openGotoPanel() {
   var max = arr.length;
   numEl.max = max; slider.max = max;
 
-  // Start from where the reader already is, so small hops are a nudge on −/+
-  // rather than a number they have to look up first.
+  // Start from where the reader already is, so small hops are a nudge on the
+  // slider rather than a number they have to look up first.
   var cur = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
   gotoSetValue(cur ? parseInt(cur.dataset.pnum, 10) : 1);
   updateFocusBackBtn();
@@ -6801,9 +6797,50 @@ function openGotoPanel() {
   positionGotoPanel();
 
   // Select-all on open: the common case is replacing the number outright, and
-  // a nudge on −/+ or the slider still works without touching the keyboard.
+  // a nudge on the slider still works without touching the keyboard.
   numEl.focus();
   numEl.select();
+  buildGotoMarks();
+}
+
+// The bookmark and favorited cards across the book, so a saved place is one
+// tap away. Other chapters are reached the way returnToBookmark does it.
+function buildGotoMarks() {
+  var box = document.getElementById('goto-marks');
+  box.innerHTML = '';
+  var d = getBookData();
+  var marks = [];
+  if (d.bookmark && typeof d.bookmark.bidx === 'number') {
+    marks.push({ icon: '🔖', ci: d.bookmark.chIdx, bidx: d.bookmark.bidx, text: '' });
+  }
+  var hl = d.paraHl || {}, hlText = d.paraHlText || {};
+  Object.keys(hl).forEach(function (c) {
+    (hl[c] || []).forEach(function (bidx) {
+      marks.push({ icon: '★', ci: parseInt(c, 10), bidx: bidx, text: (hlText[c] || {})[bidx] || '' });
+    });
+  });
+  marks.sort(function (a, b) { return a.ci - b.ci || a.bidx - b.bidx; });
+  marks.forEach(function (m) {
+    var here = m.ci === chIdx;
+    var w = here && document.querySelector('#content-inner .para-wrap[data-bidx="' + m.bidx + '"]');
+    var text = m.text || (w ? blockText(blockOf(w)) : '');
+    var ch = book.chapters[m.ci];
+    var where = w && w.dataset.pnum ? '#' + w.dataset.pnum
+      : (ch && ch.title) || ('Chapter ' + (m.ci + 1));
+    var b = document.createElement('button');
+    b.textContent = m.icon + ' ' + where + (text ? ' · ' + text.trim().slice(0, 80) : '');
+    b.title = (m.icon === '🔖' ? 'Bookmark' : 'Favorite') + ' — ' + ((ch && ch.title) || '');
+    b.onclick = function () {
+      closeGotoPanel();
+      if (here && w) { goToWrap(w, true); return; }
+      goChapter(m.ci, true);
+      setTimeout(function () {
+        var tw = document.querySelector('#content-inner .para-wrap[data-bidx="' + m.bidx + '"]');
+        if (tw) goToWrap(tw, true);
+      }, 80);
+    };
+    box.appendChild(b);
+  });
 }
 
 (function () {
@@ -6819,8 +6856,6 @@ function openGotoPanel() {
     else if (e.key === 'ArrowDown') { e.preventDefault(); gotoSetValue((parseInt(numEl.value, 10) || 2) - 1); }
   });
   slider.addEventListener('input', function () { gotoSetValue(slider.value, true); });
-  document.getElementById('goto-minus').onclick = function () { gotoSetValue((parseInt(numEl.value, 10) || 2) - 1); numEl.focus(); };
-  document.getElementById('goto-plus').onclick = function () { gotoSetValue((parseInt(numEl.value, 10) || 0) + 1); numEl.focus(); };
   document.getElementById('goto-ok').onclick = gotoCommit;
   document.getElementById('goto-cancel').onclick = closeGotoPanel;
   document.getElementById('goto-first').onclick = function () {
@@ -7294,14 +7329,6 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.para-wrap.speaking, .para-wrap.paused').forEach(function (w) {
       w.classList.remove('speaking', 'paused', 'tts-initiated');
     });
-  };
-  // End-of-card: the counterpart to the top-alignment a focus does. Acts on the
-  // focused card, falling back to whatever is on screen when nothing is focused.
-  document.getElementById('para-cardend-btn').onclick = function () {
-    var arr = proseWraps();
-    if (!arr.length) return;
-    var w = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
-    if (w) scrollElToBottom(w, true);
   };
   document.getElementById('para-goto-btn').onclick = function () { openGotoPanel(); };
   document.getElementById('font-inc-btn').onclick = function () { changeFontSize(1); };
