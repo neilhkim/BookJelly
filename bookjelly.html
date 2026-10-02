@@ -720,6 +720,13 @@ body.nav-left .card-head .card-wc { order: 0; }
   border-radius: 6px; cursor: pointer;
 }
 .card-actions button.cur { background: var(--accent-dim); color: var(--text); }
+/* ai tab: suggested questions plus a free-text box, under the answers. */
+.card-ask { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.card-ask .ask-sug { text-align: left; font-size: 12.5px; padding: 5px 9px; border-radius: 6px; cursor: pointer; }
+.card-ask .ask-row { display: flex; gap: 6px; }
+.card-ask input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 5px 8px;
+  border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); }
+.llm-card.folded .card-ask { display: none !important; }
 
 /* ── Sidebar tabs ── */
 #sidebar-tabs {
@@ -2237,6 +2244,9 @@ var CARD_TASKS = [
         'Do not use paragraph numbers or citations of any kind.');
     },
     maxWords: function (src) { return funCap(srcWordCount(src)); } },
+  // ask: not a one-shot task. Its tab holds the reader's own Q&A, asked from a
+  // box (with two LLM-suggested questions) instead of a fixed prompt.
+  { k: 'ai', label: 'ai', ask: true, noCite: true, title: 'Ask AI about this passage' },
   { k: 'nov', label: 'nov', more: true, title: 'Novel',
     prompt: function (src) {
       var cap = listCap(srcWordCount(src), 60);
@@ -2269,7 +2279,7 @@ function cardTask(k) {
 // Same button set everywhere a card appears — chapter summary, paragraph
 // card, "until/from here" cards — so the only difference is which task
 // (sum vs. fun) a card is opened with.
-var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa', 'quo', 'int', 'par', 'nov'];
+var CARD_BUTTONS = ['sum', 'fun', 'sho', 'lon', 'ai', 'eli', 'tra', 'bul', 'esl', 'exa', 'quo', 'int', 'par', 'nov'];
 
 // Paragraph numbers shown to the user are 1-based positions among the prose
 // paragraphs of the chapter, so they read like "#1, #2, #3" with no gaps.
@@ -2463,20 +2473,12 @@ function generateTask(taskKey, rawSrc, o) {
   // Neighbours are background only; length caps still come from the paragraph.
   var ctx = t.ctx && o.context;
   if (ctx && (ctx.before || ctx.after)) {
-    sys += '
-
-For background only, here is the surrounding text. Use it ONLY to understand '
+    sys += '\n\nFor background only, here is the surrounding text. Use it ONLY to understand '
       + 'the passage (who or what it refers to, where the argument is going). Your answer must be '
       + 'about the passage alone: do not summarize, quote, interpret or mention the surrounding '
       + 'paragraphs, and do not draw any point from them that the passage itself does not make.'
-      + (ctx.before ? '
-
-Paragraph before:
-' + ctx.before : '')
-      + (ctx.after ? '
-
-Paragraph after:
-' + ctx.after : '');
+      + (ctx.before ? '\n\nParagraph before:\n' + ctx.before : '')
+      + (ctx.after ? '\n\nParagraph after:\n' + ctx.after : '');
   }
   // Tell the model its input is a slice, so it does not imply full coverage.
   if (clip.clipped) {
@@ -2588,7 +2590,8 @@ function buildCard(opts) {
   var refsEl = document.createElement('div'); refsEl.className = 'card-refs'; refsEl.hidden = true;
   // Sits above the text: says the source did not fit and offers to continue.
   var clipEl = document.createElement('div'); clipEl.className = 'card-clip'; clipEl.hidden = true;
-  card.appendChild(head); card.appendChild(clipEl); card.appendChild(bodyEl);
+  var askEl = document.createElement('div'); askEl.className = 'card-ask'; askEl.hidden = true;
+  card.appendChild(head); card.appendChild(clipEl); card.appendChild(bodyEl); card.appendChild(askEl);
   card.appendChild(refsEl); card.appendChild(actionsEl);
 
   var tabs = {};       // key -> { btn, text }
@@ -2700,9 +2703,13 @@ function buildCard(opts) {
     activeKey = k;
     Object.keys(tabs).forEach(function (t) { tabs[t].btn.classList.toggle('active', t === k); });
     Object.keys(actionBtns).forEach(function (t) { actionBtns[t].classList.toggle('cur', t === k); });
-    bodyEl.textContent = tabs[k].text || tabs[k].pending || '';
+    var isAsk = !!cardTask(k).ask;
+    bodyEl.textContent = tabs[k].text || tabs[k].pending
+      || (isAsk ? 'Ask anything about this passage, or pick a question below.' : '');
     renderRefs(tabs[k].text);
     renderClip(k);
+    askEl.hidden = !isAsk;
+    if (isAsk) renderAsk();
     if (changed) focusCardTop();
   }
 
@@ -2786,6 +2793,85 @@ function buildCard(opts) {
         if (activeKey === k) { bodyEl.textContent = tab.pending; renderRefs(tab.text); renderClip(k); }
       });
   }
+  // ── ai tab ── The source the model sees: clipped to one request, markers
+  // stripped, plus the neighbouring paragraphs when the card has them.
+  function askSource() {
+    return clipNumbered(opts.getText(), srcBudget()).text.replace(/^\[#\d+\]\s*/gm, '');
+  }
+  function askContext() {
+    var c = opts.getContext && opts.getContext();
+    if (!c || (!c.before && !c.after)) return '';
+    return '\n\nFor background only, the surrounding text (use it to understand the passage; '
+      + 'keep the focus on the passage):'
+      + (c.before ? '\n\nParagraph before:\n' + c.before : '')
+      + (c.after ? '\n\nParagraph after:\n' + c.after : '');
+  }
+  var suggestions = null; // null: not fetched yet; []: loading, or none came back
+  function loadSuggestions() {
+    suggestions = [];
+    var prior = tabs.ai && tabs.ai.text;
+    var sys = 'Suggest exactly 2 short, specific questions a curious reader would want to ask about '
+      + 'this passage — ones whose answers deepen understanding (why, how, what it implies), not ones '
+      + 'the passage plainly answers word for word. One question per line, under 15 words each, no '
+      + 'numbering, no preamble.' + askContext()
+      + (prior ? '\n\nThe reader has already asked these, so suggest different ones:\n' + prior : '');
+    llmComplete(sys, askSource()).then(function (out) {
+      suggestions = out.split('\n').map(function (l) { return l.replace(/^[\s\-*•\d.)]+/, '').trim(); })
+        .filter(Boolean).slice(0, 2);
+      if (activeKey === 'ai') renderAsk();
+    }, function () { if (activeKey === 'ai') renderAsk(); });
+  }
+  function renderAsk() {
+    if (suggestions === null) loadSuggestions();
+    askEl.innerHTML = '';
+    if (!suggestions.length) {
+      var wait = document.createElement('div');
+      wait.className = 'card-wc'; wait.textContent = 'Suggesting questions…';
+      askEl.appendChild(wait);
+    }
+    suggestions.forEach(function (q) {
+      var b = document.createElement('button');
+      b.className = 'ask-sug'; b.textContent = q; b.title = 'Ask this';
+      b.onclick = function (e) { e.stopPropagation(); ask(q); };
+      askEl.appendChild(b);
+    });
+    var row = document.createElement('div'); row.className = 'ask-row';
+    var inp = document.createElement('input');
+    inp.placeholder = 'Ask about this passage…';
+    var go = document.createElement('button'); go.textContent = 'ask';
+    function submit() { var q = inp.value.trim(); if (q) ask(q); }
+    go.onclick = function (e) { e.stopPropagation(); submit(); };
+    inp.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter') submit(); };
+    inp.onclick = function (e) { e.stopPropagation(); };
+    row.appendChild(inp); row.appendChild(go);
+    askEl.appendChild(row);
+  }
+  // Answers pile up in the tab as "Q: … / A: …", so they are saved like any
+  // other tab and earlier answers serve as context for follow-ups.
+  function ask(q) {
+    var tab = ensureTab('ai');
+    var prior = tab.text;
+    if (ttsOn) stopAllTts();
+    tab.pending = (prior ? prior + '\n\n' : '') + 'Q: ' + q + '\n\nThinking…';
+    suggestions = null; // fresh suggestions once this one is answered
+    show('ai');
+    var sys = 'Answer the reader\'s question about the passage below. Ground the answer in the passage; '
+      + 'if it needs outside knowledge, say so briefly. If the passage does not address the question, '
+      + 'say that plainly. Plain prose, under 150 words, no preamble.'
+      + askContext()
+      + (prior ? '\n\nEarlier questions and answers on this passage:\n' + prior : '')
+      + '\n\nQuestion: ' + q;
+    llmComplete(sys, askSource()).then(function (ans) {
+      tab.text = (prior ? prior + '\n\n' : '') + 'Q: ' + q + '\n\nA: ' + ans.trim();
+      tab.pending = '';
+      saveCardTab(opts.ci, opts.bidx, 'ai', tab.text, null, opts.srcLabel);
+      if (activeKey === 'ai') { show('ai'); textShownAt = Date.now(); }
+    }, function (e) {
+      tab.pending = (prior ? prior + '\n\n' : '') + '⚠ ' + e.message;
+      if (activeKey === 'ai') show('ai');
+    });
+  }
+
   // Task buttons: new tab → generate; existing inactive tab → switch;
   // existing active tab → run again. What "again" means is the task's own
   // choice: the item-pickers and the open-ended takes ADD to what is there,
@@ -2800,6 +2886,7 @@ function buildCard(opts) {
         ? ' — press again on its tab for another one'
         : ' — press again on its tab to regenerate');
     b.onclick = function () {
+      if (t.ask) { ensureTab(k); show(k); return; }
       if (!tabs[k]) run(k);
       else if (activeKey !== k) show(k);
       else { run(k, null, null, true); focusCardTop(); }
@@ -2809,7 +2896,7 @@ function buildCard(opts) {
     // carry the same "hold for a multi-card run" gesture as the AI bar. Span
     // cards are left alone: they already cover a range, and spanning a span
     // from its own buttons would be ambiguous about where the new run starts.
-    if (opts.spanWrap) {
+    if (opts.spanWrap && !t.ask) {
       bindAiSpanHold(b, opts.spanWrap, k, 'card-' + k, 'cards', t.title);
       b.title = t.title + ' — hold to run it over several cards';
     }
@@ -5273,7 +5360,7 @@ function selectMapNode(node, card, quiet) {
 
   CARD_BUTTONS.forEach(function (k) {
     var t = cardTask(k);
-    if (!t) return;
+    if (!t || t.ask) return;
     var existing = node.cards.filter(function (c) { return c.task === k; })[0];
     var b = document.createElement('button');
     setTaskLabel(b, t);
