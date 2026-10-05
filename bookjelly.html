@@ -3055,7 +3055,8 @@ var DIGEST_PROMPT = 'Turn this book chapter into a study digest. Return ONLY a J
   + '     "points": [{"text": "Key point in your words.", "quotes": [{"p": 4, "q": "Exact sentence copied from paragraph #4."}]}],\n'
   + '     "details": "Fuller explanation, 2-5 sentences.", "example": "Optional: the chapter\'s own example, briefly.",\n'
   + '     "paras": [4, 5]}],\n'
-  + '   "steps": [{"title": "Step", "text": "What happens."}]}],\n'
+  + '   "steps": [{"title": "Step", "text": "What happens."}],\n'
+  + '   "quotes": [{"p": 9, "q": "A striking line copied exactly from paragraph #9."}]}],\n'
   + ' "checks": {"quiz": [{"q": "Question?", "options": ["A", "B", "C"], "answer": 1, "why": "One line."}],\n'
   + '   "truefalse": [{"q": "A statement.", "answer": false, "why": "One line."}],\n'
   + '   "cloze": [{"before": "Text before the blank", "answer": "term", "alts": ["synonym"], "after": "text after."}],\n'
@@ -3071,6 +3072,11 @@ var DIGEST_PROMPT = 'Turn this book chapter into a study digest. Return ONLY a J
   + '- "paras" lists every [#N] the card draws on. Use only numbers that appear in the source.\n'
   + '- "steps" only when the chapter describes a real sequence or process, else omit it. "example" '
   + 'only when the chapter gives one; never invent one.\n'
+  + '- "quotes" holds the chapter\'s standout lines, shown as quote cards in their section. Add one '
+  + 'only when the line is powerful, iconic and memorable on its own: one a reader would underline '
+  + 'or repeat to a friend. A line that only states a fact or sums up a point does not count. '
+  + 'Most chapters have 0 or 1, never more than 3 in total; when in doubt, leave it out. Copy it '
+  + 'VERBATIM from paragraph #p, one or two full sentences, under the same rules as other quotes.\n'
   + '- checks: 2-4 quiz, 1-2 truefalse, 1-3 cloze, 3-6 flash, 1 explain. Base every item on the '
   + 'source and test understanding (why, what happens, which one), not trivia. Wrong options must '
   + 'be plausible, and vary which option is correct. Quiz "answer" is the 0-based index of the '
@@ -3169,8 +3175,11 @@ function verifyDigest(data) {
       return {
         title: str(s.title), intro: str(s.intro), cards: arr(s.cards).map(card),
         steps: arr(s.steps).map(function (st) { return { title: str(st.title), text: str(st.text) }; }),
+        // A quote card shows the line itself, so an unmatched one is dropped.
+        quotes: arr(s.quotes).map(function (qq) { return verifyQuote(qq.q, parseInt(qq.p, 10)); })
+          .filter(function (v) { return v.ok; }).map(function (v) { return { p: v.p, text: v.text }; }),
       };
-    }).filter(function (s) { return s.cards.length || s.steps.length; }),
+    }).filter(function (s) { return s.cards.length || s.steps.length || s.quotes.length; }),
     checks: {
       quiz: arr(ch.quiz).filter(function (q) {
         return arr(q.options).length > 1 && q.answer >= 0 && q.answer < Math.min(8, q.options.length);
@@ -3270,11 +3279,11 @@ var DG_LABELS = {
   en: { points: 'Key points', details: 'Details', src: 'Source paragraphs', orig: 'Original sentences',
         example: 'Example', check: 'Check yourself', min: 'min read', concepts: 'Key concepts',
         miss: "Couldn't match this to the text, see source paragraph", tf: 'True or false: ',
-        t: 'True', f: 'False', covers: 'Covers', goto: 'Go to this paragraph in the reader' },
+        t: 'True', f: 'False', covers: 'Covers', goto: 'Go to this paragraph in the reader', quote: 'Quote' },
   ko: { points: '핵심 요점', details: '자세히', src: '원문 문단', orig: '원문 문장',
         example: '예시', check: '확인하기', min: '분 읽기', concepts: '핵심 개념',
         miss: '원문에서 찾지 못했어요. 원문 문단을 보세요', tf: '참 또는 거짓: ',
-        t: '참', f: '거짓', covers: '범위', goto: '리더에서 이 문단으로 이동' },
+        t: '참', f: '거짓', covers: '범위', goto: '리더에서 이 문단으로 이동', quote: '인용' },
 };
 // Talks to BookJelly when the page sits in its frame; does nothing in a saved
 // copy opened on its own. Its storage goes under a bj_dg_ prefix so the page
@@ -3348,6 +3357,12 @@ function dgMainHtml(rec, ci, L) {
     + '.dg-pt{margin:14px 0 0;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}'
     + '.dg-miss{margin:6px 0 0;font-size:.85rem;font-style:italic;color:var(--muted)}'
     + 'mark.dg-mark{background:color-mix(in srgb,var(--accent) 26%,transparent);color:inherit;border-radius:3px;padding:0 1px}'
+    // Quote cards: a large serif pull quote on a tinted card, set apart from concept cards.
+    + '.card.dg-quote{display:flex;flex-direction:column;justify-content:center;border-color:transparent;border-left:5px solid var(--accent);'
+    + 'background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 16%,var(--surface)),var(--surface))}'
+    + '.dg-quote blockquote{position:relative;margin:6px 0 0;padding:0 0 0 30px;font:italic 500 1.3rem/1.45 Georgia,"Times New Roman",serif;color:var(--text)}'
+    + '.dg-quote blockquote::before{content:"\\201C";position:absolute;left:-2px;top:-12px;font-size:3.4rem;line-height:1;color:var(--accent);font-style:normal}'
+    + '.dg-quote .dg-cite{margin:10px 0 0;text-align:right;font-size:.8rem;color:var(--muted)}.bj-embedded .dg-pn{display:none}'
     + '.pjump{display:none;text-decoration:none;margin-left:6px}.bj-embedded .pjump{display:inline-block}'
     // At most 2 cards per row (still 1 on a narrow phone): layered cards need the width.
     + '.grid{grid-template-columns:repeat(auto-fill,minmax(max(260px,calc(50% - 8px)),1fr))}'
@@ -3362,7 +3377,13 @@ function dgMainHtml(rec, ci, L) {
   d.sections.forEach(function (s, si) {
     h += '<section id="s' + (si + 1) + '"><h2>' + E(s.title || L.concepts) + '</h2>'
       + (s.intro ? '<p>' + E(s.intro) + '</p>' : '');
-    if (s.cards.length) h += '<div class="grid">' + s.cards.map(card).join('') + '</div>';
+    var quotes = s.quotes || [];   // digests saved before quote cards have none
+    if (s.cards.length || quotes.length) {
+      h += '<div class="grid">' + s.cards.map(card).join('') + quotes.map(function (q) {
+        return '<article class="card dg-quote"><div class="label">' + E(L.quote) + '</div>'
+          + '<blockquote>' + E(q.text) + '</blockquote><p class="dg-cite"><span class="dg-pn">#' + q.p + '</span>' + chip(q.p) + '</p></article>';
+      }).join('') + '</div>';
+    }
     if (s.steps.length) {
       h += '<ol class="steps check">' + s.steps.map(function (st) {
         return '<li><h3>' + E(st.title) + '</h3><p>' + E(st.text) + '</p></li>';
