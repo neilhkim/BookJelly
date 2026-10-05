@@ -3305,7 +3305,77 @@ var DG_BRIDGE = '<script>(function () {\n'
   + '  }, true);\n'
   // After the template has copied the page for Save, so a saved copy keeps the links hidden.
   + '  setTimeout(function () { document.documentElement.classList.add("bj-embedded"); }, 0);\n'
-  + '})();</scr' + 'ipt>\n';
+  + '})();</scr' + 'ipt>\n'
+  + '<script>(' + dgTtsBridge + ')();</scr' + 'ipt>\n';
+
+// Read-aloud inside the digest page. A click reads one unit: a card's headline,
+// one open layer of a card (its own text, not the layers inside it), a quote
+// card, or a section (its 🔊 button). Clicking the unit being read stops it.
+// The page marks the unit and asks BookJelly to speak; BookJelly says when it ends.
+// Runs inside the frame, so it is sent as source text and uses nothing outside.
+function dgTtsBridge() {
+  if (window.parent === window) return;
+  var cur = null, seq = 0;   // cur: { key, id, els } of the unit being read
+  function mark(els, on) { els.forEach(function (el) { el.classList.toggle('bj-say', on); }); }
+  function clear() { if (cur) mark(cur.els, false); cur = null; }
+  // Spoken text of some elements, with a sentence break after each block so
+  // list items and headings don't run together.
+  function textOf(els) {
+    return els.map(function (el) {
+      var c = el.cloneNode(true);
+      c.querySelectorAll('.pjump, .card-tools, .dg-say, button').forEach(function (x) { x.remove(); });
+      c.querySelectorAll('p, li, blockquote, h2, h3, div').forEach(function (x) { x.append('\n'); });
+      return c.textContent;
+    }).join('\n').split(/\s*\n\s*/).filter(Boolean).map(function (s) {
+      return /[.!?…:;"'”’)]$/.test(s) ? s : s + '.';
+    }).join(' ');
+  }
+  function say(key, els) {
+    var again = cur && cur.key === key, text = textOf(els);
+    clear();
+    if (again || !text) { parent.postMessage({ bjDigest: 'stop' }, '*'); return; }
+    cur = { key: key, id: ++seq, els: els };
+    mark(els, true);
+    parent.postMessage({ bjDigest: 'speak', id: cur.id, text: text }, '*');
+  }
+  function kids(el, skip) { return [].filter.call(el.children, function (c) { return !c.matches(skip); }); }
+  window.addEventListener('message', function (e) {
+    if (e.source === parent && e.data && e.data.bjTts === 'end' && cur && cur.id === e.data.id) clear();
+  });
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t.closest) return;
+    var btn = t.closest('.dg-say');
+    if (btn) {
+      // Stop here, so the heading under it does not fold the section.
+      e.preventDefault(); e.stopPropagation();
+      var sec = btn.closest('section');
+      var els = kids(sec, ':not(h2, p)').concat([].slice.call(sec.querySelectorAll(
+        '.card:not(.user) > h3, .card:not(.user) > h3 + p, .dg-quote blockquote, .steps li')));
+      say(sec, els);
+      return;
+    }
+    if (t.closest('a, button, input, textarea, summary, [contenteditable], .card.user')) return;
+    var layer = t.closest('main .card details.layer');
+    if (layer) {
+      // Reads this layer only; the click does not also pick the whole card.
+      e.stopPropagation();
+      say(layer, kids(layer, 'summary, details'));
+      return;
+    }
+    var card = t.closest('main .card');
+    if (card) say(card, kids(card, 'details, .card-tools, .label, .dg-cite'));
+  }, true);
+  // After the template has copied the page for Save, so a saved copy has no buttons.
+  setTimeout(function () {
+    document.querySelectorAll('main > section:not(#check) > h2').forEach(function (h) {
+      if (!h.parentNode.querySelector('.card, .steps')) return;
+      var b = document.createElement('button');
+      b.className = 'dg-say'; b.textContent = '🔊'; b.title = b.ariaLabel = 'Read this section aloud';
+      h.append(b);
+    });
+  }, 0);
+}
 
 function dgLang(text) {
   var ko = (text.match(/[가-힣]/g) || []).length;
@@ -3363,6 +3433,12 @@ function dgMainHtml(rec, ci, L) {
     + '.dg-quote blockquote{position:relative;margin:6px 0 0;padding:0 0 0 30px;font:italic 500 1.3rem/1.45 Georgia,"Times New Roman",serif;color:var(--text)}'
     + '.dg-quote blockquote::before{content:"\\201C";position:absolute;left:-2px;top:-12px;font-size:3.4rem;line-height:1;color:var(--accent);font-style:normal}'
     + '.dg-quote .dg-cite{margin:10px 0 0;text-align:right;font-size:.8rem;color:var(--muted)}.bj-embedded .dg-pn{display:none}'
+    // Read-aloud (BookJelly only): the unit being read, and the section 🔊 button.
+    + '.bj-embedded main .card:not(.user){cursor:pointer}'
+    + '.bj-say{background:color-mix(in srgb,var(--accent) 15%,transparent);border-radius:6px;'
+    + 'outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px}'
+    + '.dg-say{margin-left:8px;padding:2px 6px;border:1px solid var(--border);border-radius:8px;background:none;'
+    + 'cursor:pointer;font-size:.9rem;vertical-align:middle;opacity:.7}.dg-say:hover{opacity:1;border-color:var(--accent)}'
     + '.pjump{display:none;text-decoration:none;margin-left:6px}.bj-embedded .pjump{display:inline-block}'
     // At most 2 cards per row (still 1 on a narrow phone): layered cards need the width.
     + '.grid{grid-template-columns:repeat(auto-fill,minmax(max(260px,calc(50% - 8px)),1fr))}'
@@ -3573,6 +3649,16 @@ function initDigestView() {
       var key = dgUiKey(frame.__ci);
       clearTimeout(dgUiTimer);
       dgUiTimer = setTimeout(function () { idbSet(key, m.state).catch(function () {}); }, 400);
+    } else if (m.bjDigest === 'speak') {
+      // Tell the page when this reading ends or is stopped, so it unmarks the unit.
+      var src = e.source, end = function () { src.postMessage({ bjTts: 'end', id: m.id }, '*'); };
+      stopAllTts();
+      var gen = ttsGen;
+      _cardTtsOff.push(end);
+      var done = function () { if (gen === ttsGen) end(); };
+      ttsSpeak(String(m.text || '')).then(done, done);
+    } else if (m.bjDigest === 'stop') {
+      stopAllTts();
     }
   });
 }
