@@ -3338,6 +3338,7 @@ function dgTtsBridge() {
     mark(els, true);
     parent.postMessage({ bjDigest: 'speak', id: cur.id, text: text }, '*');
   }
+  function overview(hero) { return [].slice.call(hero.querySelectorAll('h1, .lead')); }
   function kids(el, skip) { return [].filter.call(el.children, function (c) { return !c.matches(skip); }); }
   window.addEventListener('message', function (e) {
     if (e.source === parent && e.data && e.data.bjTts === 'end' && cur && cur.id === e.data.id) clear();
@@ -3349,6 +3350,8 @@ function dgTtsBridge() {
     if (btn) {
       // Stop here, so the heading under it does not fold the section.
       e.preventDefault(); e.stopPropagation();
+      var hero = btn.closest('.hero');
+      if (hero) { say(hero, overview(hero)); return; }
       var sec = btn.closest('section');
       var els = kids(sec, ':not(h2, p)').concat([].slice.call(sec.querySelectorAll(
         '.card:not(.user) > h3, .card:not(.user) > h3 + p, .dg-quote blockquote, .steps li')));
@@ -3364,7 +3367,12 @@ function dgTtsBridge() {
       return;
     }
     var card = t.closest('main .card');
-    if (card) say(card, kids(card, 'details, .card-tools, .label, .dg-cite'));
+    if (card) { say(card, kids(card, 'details, .card-tools, .label, .dg-cite')); return; }
+    // The overview (title and takeaway) and a section's intro line.
+    var hero = t.closest('main .hero');
+    if (hero) { say(hero, overview(hero)); return; }
+    var intro = t.closest('main > section > h2 + p');
+    if (intro) say(intro, [intro]);
   }, true);
   // After the template has copied the page for Save, so a saved copy has no buttons.
   setTimeout(function () {
@@ -3374,6 +3382,12 @@ function dgTtsBridge() {
       b.className = 'dg-say'; b.textContent = '🔊'; b.title = b.ariaLabel = 'Read this section aloud';
       h.append(b);
     });
+    var h1 = document.querySelector('main .hero h1');
+    if (h1) {
+      var b = document.createElement('button');
+      b.className = 'dg-say'; b.textContent = '🔊'; b.title = b.ariaLabel = 'Read the overview aloud';
+      h1.append(b);
+    }
   }, 0);
 }
 
@@ -3434,7 +3448,7 @@ function dgMainHtml(rec, ci, L) {
     + '.dg-quote blockquote::before{content:"\\201C";position:absolute;left:-2px;top:-12px;font-size:3.4rem;line-height:1;color:var(--accent);font-style:normal}'
     + '.dg-quote .dg-cite{margin:10px 0 0;text-align:right;font-size:.8rem;color:var(--muted)}.bj-embedded .dg-pn{display:none}'
     // Read-aloud (BookJelly only): the unit being read, and the section 🔊 button.
-    + '.bj-embedded main .card:not(.user){cursor:pointer}'
+    + '.bj-embedded main .card:not(.user),.bj-embedded main .hero,.bj-embedded main>section>h2+p{cursor:pointer}'
     + '.bj-say{background:color-mix(in srgb,var(--accent) 15%,transparent);border-radius:6px;'
     + 'outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px}'
     + '.dg-say{margin-left:8px;padding:2px 6px;border:1px solid var(--border);border-radius:8px;background:none;'
