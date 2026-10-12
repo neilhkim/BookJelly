@@ -668,7 +668,7 @@ body.hide-notes .note-area { display: none !important; }
 }
 #dg-bar button { font-size: 12.5px; padding: 4px 12px; color: var(--accent); border-color: var(--accent-dim); }
 #dg-stale { font-size: 12px; color: var(--fav); white-space: nowrap; }
-#dg-stale[hidden] { display: none; }
+#dg-stale[hidden], #dg-map-btn[hidden] { display: none; }
 #dg-stale button { margin-left: 6px; color: var(--fav); border-color: var(--fav); }
 #dg-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
 #dg-frame[hidden], #dg-msg[hidden] { display: none; }
@@ -1260,6 +1260,7 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
         <div id="dg-bar">
           <span id="dg-where"></span>
           <span id="dg-stale" hidden>Text changed since this digest<button id="dg-stale-btn">Regenerate</button></span>
+          <button id="dg-map-btn" hidden title="Map how the cards connect (asks the model once, then keeps it)">⇄ Card map</button>
           <button id="dg-run-btn">Digest this chapter</button>
         </div>
         <iframe id="dg-frame" title="Chapter digest" allow="clipboard-write" hidden></iframe>
@@ -3085,6 +3086,51 @@ var DIGEST_PROMPT = 'Turn this book chapter into a study digest. Return ONLY a J
   + '- The reply must be valid JSON: inside strings, escape every double quote as \\" and every '
   + 'backslash as \\\\ (book text such as code or key sequences often has both).';
 
+var DG_LINK_PROMPT = 'You are given the cards of a study digest of one book chapter, each with a number. '
+  + 'Connect them: find as many meaningful relationships between cards as the content supports, so '
+  + 'that the cards form one connected map. Return ONLY a JSON object, with no other text: '
+  + '{"links":[{"from":1,"to":4,"label":"is an example of"}]}\n'
+  + 'Rules:\n'
+  + '- A link reads as a sentence: "<from card> <label> <to card>". The label is a short verb phrase '
+  + '(2-5 words), e.g. "explains", "is an example of", "leads to", "contrasts with", "is caused by", '
+  + '"supports", "applies", "illustrates", "is a part of".\n'
+  + '- Give every card at least one link when the content allows. Most cards should have 2-4.\n'
+  + '- Only real relationships the cards\' content shows; no self links, no duplicate pairs.\n'
+  + '- Write labels in the language of the cards.';
+
+// Cards in page order (each section's concept cards, then its quote cards).
+// The page finds its cards in the same order, so index i is the same card.
+function dgMapCards(d) {
+  var out = [];
+  d.sections.forEach(function (s) {
+    s.cards.forEach(function (c) { out.push(c.title + ': ' + c.summary); });
+    (s.quotes || []).forEach(function (q) { out.push('Quote: "' + q.text + '"'); });
+  });
+  return out;
+}
+
+// Asks the model for labeled links between the cards and keeps them in the digest record.
+function dgMakeLinks(ci) {
+  return idbGet(digestKey(ci)).then(function (rec) {
+    if (!rec || !rec.data || !rec.data.sections) throw new Error('No digest to map.');
+    var cards = dgMapCards(rec.data);
+    var user = cards.map(function (c, i) { return (i + 1) + '. ' + c; }).join('\n');
+    return llmComplete(DG_LINK_PROMPT, user, { maxOut: 4000, json: true }).then(function (out) {
+      var raw = (dgParseJson(String(out)) || {}).links || [], seen = {};
+      var links = raw.map(function (l) {
+        return { a: (l.from | 0) - 1, b: (l.to | 0) - 1, label: String(l.label || '').slice(0, 40) };
+      }).filter(function (l) {
+        var k = Math.min(l.a, l.b) + ',' + Math.max(l.a, l.b);
+        if (l.a === l.b || l.a < 0 || l.b < 0 || l.a >= cards.length || l.b >= cards.length || seen[k]) return false;
+        return (seen[k] = true);
+      });
+      if (!links.length) throw new Error('The reply had no links.');
+      rec.links = links;
+      return idbSet(digestKey(ci), rec).then(function () { return links; });
+    });
+  });
+}
+
 function digestKey(ci) { return 'digest:' + bookKey + ':' + ci; }
 // Cheap string hash (djb2), only to notice that the chapter's numbered text
 // changed since the digest was made.
@@ -3391,6 +3437,142 @@ function dgTtsBridge() {
   }, 0);
 }
 
+// Card map inside the digest page: every card as a box, the model's links as
+// labeled arrows. A separate full-screen view, apart from the reader's board.
+// Runs in saved copies too, so it is sent as source text and uses nothing outside.
+function dgMapPage() {
+  var NS = 'http://www.w3.org/2000/svg', inFrame = window.parent !== window;
+  var src = document.getElementById('dg-links');
+  var links = src ? JSON.parse(src.textContent || '[]') : [], btn = null, ov = null;
+  function cards() { return [].slice.call(document.querySelectorAll('main .grid > .card:not(.user)')); }
+  function addBtn() {
+    var theme = document.getElementById('theme');
+    if (btn || !theme || !links.length) return;
+    btn = document.createElement('button');
+    btn.className = 'btn'; btn.textContent = '⇄'; btn.title = btn.ariaLabel = 'Card map';
+    btn.onclick = open;
+    theme.before(btn);
+  }
+  function close() { if (ov) { ov.remove(); ov = null; document.body.style.overflow = ''; } }
+  function open() {
+    close();
+    var cs = cards();
+    ov = document.createElement('div'); ov.className = 'dg-map';
+    ov.innerHTML = '<div class="dg-map-bar"><strong>Card map</strong><span>Drag cards to move them. Click a card to go to it.</span>'
+      + (inFrame ? '<button class="btn" data-a="remake">↻ Remake</button>' : '')
+      + '<button class="btn" data-a="close">Close</button></div><div class="dg-map-stage"><svg><defs><marker id="dg-arr" viewBox="0 0 10 10" refX="9" refY="5" '
+      + 'markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs></svg></div>';
+    document.body.append(ov); document.body.style.overflow = 'hidden';
+    ov.querySelector('[data-a=close]').onclick = close;
+    var rm = ov.querySelector('[data-a=remake]');
+    if (rm) rm.onclick = function () { rm.disabled = true; rm.textContent = 'Mapping…'; parent.postMessage({ bjDigest: 'map' }, '*'); };
+    var stage = ov.querySelector('.dg-map-stage'), svg = ov.querySelector('svg');
+    var ls = links.filter(function (l) { return cs[l.a] && cs[l.b]; });
+    // Nodes: a card's title, or the start of a quote.
+    var ns = cs.map(function (c, i) {
+      var q = c.querySelector('blockquote'), h = c.querySelector('h3');
+      var d = document.createElement('div');
+      d.className = 'dg-node' + (h ? '' : ' q');
+      var txt = (h ? h.textContent : '“' + (q ? q.textContent : '')).replace(/\s+/g, ' ').trim();
+      d.textContent = txt.length > 90 ? txt.slice(0, 88) + '…' : txt;
+      stage.append(d);
+      var a = i / cs.length * 2 * Math.PI;
+      return { el: d, card: c, w: d.offsetWidth, h: d.offsetHeight, x: Math.cos(a) * 300, y: Math.sin(a) * 300, vx: 0, vy: 0 };
+    });
+    // Force layout: boxes push apart, links pull together, a weak pull to the middle.
+    for (var it = 0; it < 400; it++) {
+      var cap = 40 * (1 - it / 400) + 1;
+      ns.forEach(function (n, i) {
+        for (var j = i + 1; j < ns.length; j++) {
+          var m = ns[j], dx = n.x - m.x, dy = n.y - m.y, d2 = dx * dx + dy * dy || 1, d = Math.sqrt(d2);
+          var f = 60000 / d2;
+          var ox = (n.w + m.w) / 2 + 30 - Math.abs(dx), oy = (n.h + m.h) / 2 + 30 - Math.abs(dy);
+          if (ox > 0 && oy > 0) f += Math.min(ox, oy) * .5;     // boxes overlap: push harder
+          n.vx += dx / d * f; n.vy += dy / d * f; m.vx -= dx / d * f; m.vy -= dy / d * f;
+        }
+      });
+      ls.forEach(function (l) {
+        var a = ns[l.a], b = ns[l.b], dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+        var f = (d - 280) * .04;
+        a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f;
+      });
+      ns.forEach(function (n) {
+        n.vx -= n.x * .01; n.vy -= n.y * .01;
+        var v = Math.sqrt(n.vx * n.vx + n.vy * n.vy) || 1;
+        n.x += n.vx / v * Math.min(v, cap); n.y += n.vy / v * Math.min(v, cap);
+        n.vx *= .5; n.vy *= .5;
+      });
+    }
+    // Shift so the map starts at the stage's top left; the stage scrolls if the map is bigger.
+    var x0 = Math.min.apply(null, ns.map(function (n) { return n.x - n.w / 2; })) - 40;
+    var y0 = Math.min.apply(null, ns.map(function (n) { return n.y - n.h / 2; })) - 40;
+    var x1 = Math.max.apply(null, ns.map(function (n) { return n.x + n.w / 2; })) + 40;
+    x0 -= Math.max(0, (stage.clientWidth - (x1 - x0)) / 2);     // center a map narrower than the screen
+    ns.forEach(function (n) { n.x -= x0; n.y -= y0; });
+    var es = ls.map(function (l) {
+      var line = document.createElementNS(NS, 'line'); line.setAttribute('marker-end', 'url(#dg-arr)');
+      var lab = document.createElement('div'); lab.className = 'dg-elabel'; lab.textContent = l.label;
+      svg.append(line); stage.append(lab);
+      return { a: ns[l.a], b: ns[l.b], line: line, lab: lab };
+    });
+    // Point where the line from a box's center toward (tx, ty) leaves the box.
+    function edgePt(n, tx, ty) {
+      var dx = tx - n.x, dy = ty - n.y;
+      var k = Math.min(1, (n.w / 2 + 4) / Math.abs(dx || 1e-9), (n.h / 2 + 4) / Math.abs(dy || 1e-9));
+      return [n.x + dx * k, n.y + dy * k];
+    }
+    function draw() {
+      var W = 0, H = 0;
+      ns.forEach(function (n) {
+        n.el.style.left = (n.x - n.w / 2) + 'px'; n.el.style.top = (n.y - n.h / 2) + 'px';
+        W = Math.max(W, n.x + n.w / 2 + 40); H = Math.max(H, n.y + n.h / 2 + 40);
+      });
+      svg.setAttribute('width', W); svg.setAttribute('height', H);
+      es.forEach(function (e) {
+        var p = edgePt(e.a, e.b.x, e.b.y), q = edgePt(e.b, e.a.x, e.a.y);
+        e.line.setAttribute('x1', p[0]); e.line.setAttribute('y1', p[1]);
+        e.line.setAttribute('x2', q[0]); e.line.setAttribute('y2', q[1]);
+        e.lab.style.left = (p[0] + q[0]) / 2 + 'px'; e.lab.style.top = (p[1] + q[1]) / 2 + 'px';
+      });
+    }
+    draw();
+    function lit(n) {
+      es.forEach(function (e) { var on = !!n && (e.a === n || e.b === n); e.line.classList.toggle('on', on); e.lab.classList.toggle('on', on); });
+    }
+    // Drag a node; a click without a drag goes to its card.
+    ns.forEach(function (n) {
+      n.el.onpointerdown = function (e) {
+        var sx = e.clientX, sy = e.clientY, nx = n.x, ny = n.y, moved = false;
+        n.el.setPointerCapture(e.pointerId);
+        n.el.onpointermove = function (e) {
+          if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 4) moved = true;
+          n.x = Math.max(n.w / 2, nx + e.clientX - sx); n.y = Math.max(n.h / 2, ny + e.clientY - sy); draw();
+        };
+        n.el.onpointerup = function () {
+          n.el.onpointermove = n.el.onpointerup = null;
+          if (moved) return;
+          close();
+          n.card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          n.card.classList.add('dg-flash'); setTimeout(function () { n.card.classList.remove('dg-flash'); }, 1600);
+        };
+      };
+      n.el.onmouseenter = function () { lit(n); };
+      n.el.onmouseleave = function () { lit(null); };
+    });
+  }
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && ov) close(); });
+  window.addEventListener('message', function (e) {
+    var m = e.data;
+    if (e.source !== parent || !m || !m.bjMap) return;
+    if (m.bjMap === 'links') { links = m.links || []; addBtn(); open(); }
+    if (m.bjMap === 'open') open();
+    var rm = ov && ov.querySelector('[data-a=remake]');
+    if (m.bjMap === 'fail' && rm) { rm.disabled = false; rm.textContent = '↻ Remake'; }
+  });
+  // After the template has copied the page for Save, so a saved copy gets one button, not two.
+  setTimeout(addBtn, 0);
+}
+
 function dgLang(text) {
   var ko = (text.match(/[가-힣]/g) || []).length;
   var latin = (text.match(/[A-Za-z]/g) || []).length;
@@ -3454,6 +3636,21 @@ function dgMainHtml(rec, ci, L) {
     + '.dg-say{margin-left:8px;padding:2px 6px;border:1px solid var(--border);border-radius:8px;background:none;'
     + 'cursor:pointer;font-size:.9rem;vertical-align:middle;opacity:.7}.dg-say:hover{opacity:1;border-color:var(--accent)}'
     + '.pjump{display:none;text-decoration:none;margin-left:6px}.bj-embedded .pjump{display:inline-block}'
+    // Card map: full-screen view of all cards with the model's labeled links.
+    + '.dg-map{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg)}'
+    + '.dg-map-bar{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border)}'
+    + '.dg-map-bar span{flex:1;font-size:.8rem;color:var(--muted)}'
+    + '.dg-map-stage{position:relative;flex:1;overflow:auto}.dg-map svg{position:absolute;left:0;top:0;pointer-events:none}'
+    + '.dg-map line{stroke:var(--muted);stroke-width:1.4;opacity:.6}.dg-map line.on{stroke:var(--accent);opacity:1;stroke-width:2}'
+    + '.dg-map marker path{fill:var(--muted)}'
+    + '.dg-node{position:absolute;max-width:200px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;'
+    + 'background:var(--surface);font-size:.85rem;font-weight:600;line-height:1.3;cursor:grab;user-select:none;touch-action:none;'
+    + 'box-shadow:0 2px 8px rgba(0,0,0,.12)}.dg-node:hover{border-color:var(--accent)}'
+    + '.dg-node.q{font:italic 500 .82rem/1.35 Georgia,serif;border-left:4px solid var(--accent)}'
+    + '.dg-elabel{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:9px;background:var(--bg);'
+    + 'border:1px solid var(--border);font-size:.7rem;color:var(--muted);white-space:nowrap;pointer-events:none}'
+    + '.dg-elabel.on{color:var(--accent);border-color:var(--accent);z-index:1}'
+    + '.card.dg-flash{outline:3px solid var(--accent);outline-offset:3px}'
     // At most 2 cards per row (still 1 on a narrow phone): layered cards need the width.
     + '.grid{grid-template-columns:repeat(auto-fill,minmax(max(260px,calc(50% - 8px)),1fr))}'
     + '.deck{grid-template-columns:repeat(auto-fill,minmax(max(240px,calc(50% - 8px)),1fr))}'
@@ -3522,7 +3719,10 @@ function dgBuildPage(rec, ci, uiState) {
   // The page's saved state (your cards, board) goes in its JSON block, as Save would write it.
   var json = (uiState || '{}').replace(/</g, '\\u003c');
   return out.replace(/<script type="application\/json" id="state">[\s\S]*?<\/script>/, function () {
-    return DG_BRIDGE + '<script type="application/json" id="state">' + json + '</scr' + 'ipt>';
+    return DG_BRIDGE + '<script type="application/json" id="dg-links">'
+      + JSON.stringify(rec.links || []).replace(/</g, '\\u003c') + '</scr' + 'ipt>'
+      + '<script>(' + dgMapPage + ')();</scr' + 'ipt>\n'
+      + '<script type="application/json" id="state">' + json + '</scr' + 'ipt>';
   });
 }
 
@@ -3588,8 +3788,10 @@ function renderDigestView() {
   var runBtn = document.getElementById('dg-run-btn');
   var stale = document.getElementById('dg-stale');
   var frame = document.getElementById('dg-frame');
+  var mapBtn = document.getElementById('dg-map-btn');
   document.getElementById('dg-where').textContent = dgChapterName(ci);
   stale.hidden = true;
+  mapBtn.hidden = true;
   runBtn.disabled = !!dgRuns[ci];
   dgBusyMarks();
   if (dgRuns[ci]) { runBtn.textContent = 'Digesting…'; frame.__key = null; dgShowBusy(ci); return; }
@@ -3606,6 +3808,10 @@ function renderDigestView() {
     runBtn.textContent = '↻ Regenerate';
     runBtn.title = 'Make a new digest of this chapter (replaces this one, and your notes on it)';
     stale.hidden = rec.srcHash === digestHash(numberedText(proseWraps()));
+    mapBtn.hidden = !rec.data.sections;
+    mapBtn.disabled = !!dgMapRuns[ci];
+    mapBtn.textContent = dgMapRuns[ci] ? 'Mapping…' : '⇄ Card map';
+    mapBtn.__has = !!(rec.links && rec.links.length);
     document.getElementById('dg-msg').hidden = true;
     frame.hidden = false;
     // Same digest already showing: keep it, with its scroll and open layers.
@@ -3642,6 +3848,30 @@ function runDigest(ci) {
   });
 }
 
+// Card map: open it if the links exist, else ask the model for them first.
+var dgMapRuns = {};
+function runCardMap(ci, remake) {
+  var frame = document.getElementById('dg-frame'), btn = document.getElementById('dg-map-btn');
+  if (!remake && btn.__has) { frame.contentWindow.postMessage({ bjMap: 'open' }, '*'); return; }
+  if (dgMapRuns[ci]) return;
+  dgMapRuns[ci] = true;
+  btn.disabled = true; btn.textContent = 'Mapping…';
+  function settle() {
+    delete dgMapRuns[ci];
+    if (chIdx === ci) { btn.disabled = false; btn.textContent = '⇄ Card map'; }
+  }
+  dgMakeLinks(ci).then(function (links) {
+    settle();
+    if (!digestOn || chIdx !== ci || frame.__ci !== ci) return;
+    btn.__has = true;
+    frame.contentWindow.postMessage({ bjMap: 'links', links: links }, '*');
+  }, function (e) {
+    settle();
+    if (frame.__ci === ci) frame.contentWindow.postMessage({ bjMap: 'fail' }, '*');
+    alert('Card map failed: ' + e.message);
+  });
+}
+
 // goChapter calls this, like mapChapterChanged, so the view follows the reader.
 function digestChapterChanged() {
   if (digestOn) renderDigestView();
@@ -3651,6 +3881,7 @@ function initDigestView() {
   document.getElementById('view-digest-btn').onclick = function () { setView('digest'); };
   document.getElementById('dg-run-btn').onclick = function () { runDigest(chIdx); };
   document.getElementById('dg-stale-btn').onclick = function () { runDigest(chIdx); };
+  document.getElementById('dg-map-btn').onclick = function () { runCardMap(chIdx); };
   // Messages from the page in the frame: a #N link, or its saved state changed.
   window.addEventListener('message', function (e) {
     var frame = document.getElementById('dg-frame');
@@ -3671,6 +3902,8 @@ function initDigestView() {
       _cardTtsOff.push(end);
       var done = function () { if (gen === ttsGen) end(); };
       ttsSpeak(String(m.text || '')).then(done, done);
+    } else if (m.bjDigest === 'map') {
+      runCardMap(frame.__ci, true);
     } else if (m.bjDigest === 'stop') {
       stopAllTts();
     }
