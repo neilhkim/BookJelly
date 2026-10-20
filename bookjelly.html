@@ -1220,7 +1220,7 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
     </div>
     <button id="cfg-btn" class="icon-btn" title="Settings">⚙</button>
     <button id="theme-btn" class="icon-btn" title="Toggle theme">◑</button>
-    <input id="file-in" type="file" accept=".epub">
+    <input id="file-in" type="file" accept=".epub,.pdf">
   </div>
 
   <div id="settings-panel" hidden></div>
@@ -1243,7 +1243,7 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
       <div id="drop-screen">
         <div class="inner">
           <h1>📖 BookJelly</h1>
-          <p>Open or drop an EPUB file to start reading.</p>
+          <p>Open or drop an EPUB or PDF file to start reading.</p>
           <p style="font-size:12.5px;color:var(--faint)">Your file stays on your device — nothing is uploaded.</p>
           <button id="open-big">Choose EPUB file</button>
         </div>
@@ -4482,6 +4482,170 @@ async function parseEpub(buf) {
   return { title: bookTitle, creator: bookCreator, meta: metaCands, chapters: chapters };
 }
 
+// ── PDF parser ────────────────────────────────────────────────────────────────
+// Best effort: rebuilds paragraphs from positioned text and splits chapters by
+// the PDF outline, else by large headings, else every 10 pages. Scans (no text
+// layer) and multi-column layouts come out poorly.
+var PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return new Promise(function (res, rej) {
+    var s = document.createElement('script');
+    s.src = PDFJS_URL + 'pdf.min.js';
+    s.onload = function () {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_URL + 'pdf.worker.min.js';
+      res(window.pdfjsLib);
+    };
+    s.onerror = function () { rej(new Error('Could not load pdf.js')); };
+    document.head.appendChild(s);
+  });
+}
+
+async function parsePdf(buf) {
+  var lib = await loadPdfJs();
+  // pdf.js detaches the buffer it is given, so pass a copy (the original is kept in IndexedDB).
+  var pdf = await lib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+  var info = {};
+  try { info = (await pdf.getMetadata()).info || {}; } catch (e) {}
+  var bookTitle = (info.Title || '').trim() || 'Untitled';
+  var bookCreator = (info.Author || '').trim();
+
+  // 1. Lines per page: items sharing a baseline become one line.
+  var lines = [];
+  for (var p = 1; p <= pdf.numPages; p++) {
+    var page = await pdf.getPage(p);
+    var tc = await page.getTextContent();
+    var cur = null;
+    tc.items.forEach(function (it) {
+      if (!it.str) { if (it.hasEOL) cur = null; return; }
+      var y = it.transform[5], x = it.transform[4];
+      var size = Math.round(Math.hypot(it.transform[2], it.transform[3]) * 10) / 10 || it.height;
+      if (cur && Math.abs(cur.y - y) < size * 0.5) {
+        cur.text += (/\s$/.test(cur.text) || /^\s/.test(it.str) ? '' : (x - cur.xEnd > size * 0.15 ? ' ' : '')) + it.str;
+        cur.xEnd = x + it.width;
+        cur.size = Math.max(cur.size, size);
+      } else {
+        cur = { page: p - 1, y: y, x: x, xEnd: x + it.width, size: size, text: it.str };
+        lines.push(cur);
+      }
+      if (it.hasEOL) cur = null;
+    });
+  }
+  lines.forEach(function (l) { l.text = l.text.replace(/\s+/g, ' ').trim(); });
+  lines = lines.filter(function (l) { return l.text; });
+  if (!lines.length) throw new Error('No text found in this PDF (it may be a scan).');
+
+  // 2. Drop page numbers and running headers/footers: the first/last line of
+  //    a page whose text (digits ignored) repeats on many pages.
+  var edgeCount = {}, byPage = {};
+  lines.forEach(function (l) { (byPage[l.page] = byPage[l.page] || []).push(l); });
+  function edgeKey(l) { return l.text.replace(/\d+/g, '#').toLowerCase(); }
+  Object.keys(byPage).forEach(function (k) {
+    var pl = byPage[k];
+    [pl[0], pl[pl.length - 1]].forEach(function (l) { l.edge = true; edgeCount[edgeKey(l)] = (edgeCount[edgeKey(l)] || 0) + 1; });
+  });
+  var repeatMin = Math.max(3, pdf.numPages * 0.2);
+  lines = lines.filter(function (l) {
+    if (!l.edge) return true;
+    if (/^[\divxlc\s.\-–—]+$/i.test(l.text) && l.text.length <= 8) return false;
+    return edgeCount[edgeKey(l)] < repeatMin;
+  });
+
+  // 3. Body font size = the size carrying the most characters.
+  var sizeChars = {};
+  lines.forEach(function (l) { sizeChars[l.size] = (sizeChars[l.size] || 0) + l.text.length; });
+  var bodySize = +Object.keys(sizeChars).sort(function (a, b) { return sizeChars[b] - sizeChars[a]; })[0];
+  var maxX = {};
+  lines.forEach(function (l) { maxX[l.page] = Math.max(maxX[l.page] || 0, l.xEnd); });
+
+  // 4. Merge lines into paragraphs; big short lines become headings.
+  var paras = [], para = null, prev = null;
+  lines.forEach(function (l) {
+    var isHead = l.size >= bodySize * 1.2 && l.text.length <= 120;
+    var gap = prev && prev.page === l.page ? prev.y - l.y : 0;
+    var newPara = !para || isHead || para.tag !== 'p' ||
+      prev.page !== l.page && /[.!?"”’]$/.test(prev.text) ||
+      prev.page === l.page && (gap > prev.size * 1.7 || gap < 0) ||
+      prev.xEnd < maxX[prev.page] * 0.8 && /[.!?:"”’]$/.test(prev.text);
+    if (para && para.tag !== 'p' && isHead && prev.page === l.page && gap < l.size * 2 && Math.abs(para.size - l.size) < 0.5) newPara = false;
+    if (newPara) {
+      para = { tag: isHead ? 'h2' : 'p', text: l.text, page: l.page, size: l.size };
+      paras.push(para);
+    } else if (/[A-Za-z]-$/.test(para.text) && /^[a-z]/.test(l.text)) {
+      para.text = para.text.slice(0, -1) + l.text;
+    } else {
+      para.text += ' ' + l.text;
+    }
+    prev = l;
+  });
+
+  // 5. Chapter starts as {pi, title}: outline first, then headings, then page blocks.
+  var starts = [];
+  try {
+    var outline = await pdf.getOutline();
+    var marks = [];
+    for (var oi = 0; outline && oi < outline.length; oi++) {
+      var dest = outline[oi].dest;
+      if (typeof dest === 'string') dest = await pdf.getDestination(dest);
+      if (!dest || !dest[0]) continue;
+      var pg = typeof dest[0] === 'number' ? dest[0] : await pdf.getPageIndex(dest[0]);
+      marks.push({ page: pg, title: outline[oi].title.trim() });
+    }
+    marks.sort(function (a, b) { return a.page - b.page; });
+    marks.forEach(function (m) {
+      for (var i = 0; i < paras.length; i++) if (paras[i].page >= m.page) {
+        if (starts.length && starts[starts.length - 1].pi === i) starts[starts.length - 1].title = m.title;
+        else starts.push({ pi: i, title: m.title });
+        return;
+      }
+    });
+  } catch (e) { starts = []; }
+  if (starts.length < 2) {
+    var big = paras.filter(function (q) { return q.tag === 'h2' && q.size >= bodySize * 1.5; });
+    starts = big.length >= 2 && big.length <= 200
+      ? big.map(function (q) { return { pi: paras.indexOf(q), title: q.text }; })
+      : [];
+  }
+  if (starts.length < 2) {
+    starts = [];
+    paras.forEach(function (q, i) {
+      var block = Math.floor(q.page / 10);
+      if (!starts.length || Math.floor(paras[starts[starts.length - 1].pi].page / 10) !== block)
+        starts.push({ pi: i, title: 'Pages ' + (block * 10 + 1) + '–' + Math.min(block * 10 + 10, pdf.numPages) });
+    });
+  }
+  if (starts[0].pi > 0) starts.unshift({ pi: 0, title: '' });
+
+  // 6. Build chapter bodies in the shape parseEpub produces.
+  var chapters = starts.map(function (s, si) {
+    var end = si + 1 < starts.length ? starts[si + 1].pi : paras.length;
+    var body = document.createElement('div');
+    var t = { toc: s.title };
+    for (var i = s.pi; i < end; i++) {
+      var el = document.createElement(paras[i].tag);
+      el.textContent = paras[i].text;
+      body.appendChild(el);
+      if (paras[i].tag === 'h2' && !t.head) t.head = paras[i].text;
+      if (!t.line) t.line = paras[i].text.length <= 80 ? paras[i].text : paras[i].text.slice(0, 77) + '…';
+    }
+    t.file = 'p' + (paras[s.pi].page + 1);
+    t.auto = t.toc || t.head || t.line || t.file;
+    var words = body.textContent.trim() ? body.textContent.trim().split(/\s+/).length : 0;
+    return { title: '', titles: t, body: body, href: t.file, isPart: words <= 4 };
+  });
+  return {
+    title: bookTitle, creator: bookCreator,
+    meta: { title: { opf: info.Title ? bookTitle : '' }, author: { opf: bookCreator } },
+    chapters: chapters
+  };
+}
+
+function isPdf(buf) {
+  var b = new Uint8Array(buf, 0, Math.min(5, buf.byteLength));
+  return String.fromCharCode.apply(null, b) === '%PDF-';
+}
+function parseBook(buf) { return isPdf(buf) ? parsePdf(buf) : parseEpub(buf); }
+
 // ── Bookmark ──────────────────────────────────────────────────────────────────
 function initBook(b) {
   bookKey = 'bj3_book_' + (b.title + b.creator).replace(/[^a-zA-Z0-9]/g, '_').slice(0, 48);
@@ -7555,10 +7719,10 @@ async function loadFile(file) {
   try {
     var buf = await file.arrayBuffer();
     idbSet('lastEpub', { name: file.name, buf: buf }).catch(function () {});
-    renderBook(await parseEpub(buf));
+    renderBook(await parseBook(buf));
   } catch (e) {
     document.getElementById('book-title-text').textContent = '';
-    alert('Could not open EPUB:\n\n' + e.message); console.error(e);
+    alert('Could not open book:\n\n' + e.message); console.error(e);
   }
 }
 
@@ -7653,7 +7817,7 @@ document.addEventListener('DOMContentLoaded', function () {
   idbGet('lastEpub').then(function (last) {
     if (!last || !last.buf || book) return;
     document.getElementById('book-title-text').textContent = 'Reopening "' + last.name + '"…';
-    parseEpub(last.buf).then(function (b) { renderBook(b); }).catch(function () {
+    parseBook(last.buf).then(function (b) { renderBook(b); }).catch(function () {
       document.getElementById('book-title-text').textContent = '';
     });
   }).catch(function () {});
