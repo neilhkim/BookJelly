@@ -894,6 +894,12 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
   background: color-mix(in srgb, var(--tts) 16%, transparent);
 }
 #para-nav #para-mode-btn.tts:hover { color: var(--tts); }
+/* Keyboard hint letter placed on a card (f / s / e keys) */
+.kb-hint {
+  position: fixed; z-index: 9999; pointer-events: none;
+  font: bold 13px/1 monospace; padding: 3px 6px; border-radius: 4px;
+  background: var(--tts); color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4);
+}
 /* Stop-all-TTS button */
 #para-nav #tts-stop-btn {
   width: 40px; height: 40px; font-size: 17px;
@@ -1300,7 +1306,7 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
 <!-- Floating para-nav -->
 <div id="para-nav">
   <button id="para-mode-btn" title="↑/↓ button action">⦿</button>
-  <button id="para-up-btn" title="Previous paragraph" disabled>▲</button>
+  <button id="para-up-btn" title="Previous paragraph (k)" disabled>▲</button>
   <button id="para-sho-cur-btn" title="Shorter + TTS of THIS card — hold to span several" disabled>sh+t •</button>
   <button id="para-sho-btn" title="Shorter + TTS of the NEXT card — hold to span several" disabled>sh+t ↓</button>
   <button id="para-sum-cur-btn" title="Summary + TTS of THIS card — hold to span several" disabled>su+t •</button>
@@ -5391,26 +5397,7 @@ function goChapter(i, skipScrollReset) {
             if (isTapExempt(e.target)) return;
             var sel = window.getSelection();
             if (sel && sel.toString().trim().length > 1) return;
-
-            // If currently speaking, stop TTS and mark as spoke
-            if (capturedWrap.classList.contains('speaking')) {
-              stopAllTts();
-              capturedWrap.classList.add('para-spoke');
-              return;
-            }
-
-            // Any other tap starts TTS right away, on this card alone: the
-            // standing ▼ span is for arrow navigation, and a tap on a specific
-            // card means that card.
-            paraFocusDetached = false;
-            clearParaFocus();
-            lastActiveWrap = capturedWrap;
-            lastActiveCi = i;
-            lastActiveBidx = capturedBidx;
-            updateParaNav();
-            saveLastPos(i, capturedBidx);
-            capturedWrap.classList.remove('para-spoke');
-            startParaChainTts(capturedWrap, 0);
+            tapTtsCard(capturedWrap);
           });
         })(blk, wrap, currentBidx);
 
@@ -5428,6 +5415,7 @@ function goChapter(i, skipScrollReset) {
         var sumBtn2 = document.createElement('button');
         sumBtn2.className = 'ai-sum-btn';
         sumBtn2.textContent = 'smrz';
+        sumBtn2.dataset.k = 'sum';
         sumBtn2.title = 'Summarize this paragraph';
         (function (b2, w, capturedBidx) {
           sumBtn2.onclick = function (e) {
@@ -5457,6 +5445,7 @@ function goChapter(i, skipScrollReset) {
         var eslBtn2 = document.createElement('button');
         eslBtn2.className = 'ai-sum-btn';
         eslBtn2.textContent = 'esl';
+        eslBtn2.dataset.k = 'esl';
         eslBtn2.title = 'Hard words in this paragraph';
         (function (b2, w, capturedBidx) {
           eslBtn2.onclick = function (e) {
@@ -6776,6 +6765,26 @@ function buildFavsList() {
 
 // ── Para-nav ──────────────────────────────────────────────────────────────────
 // Finds the para-wrap currently visible in the content viewport (used when no card is selected).
+// A tap on a card: stop it if it is speaking, else read it alone (the ▼ span
+// is for arrow navigation; a tap means this one card). Also used by the f key.
+function tapTtsCard(wrap) {
+  if (wrap.classList.contains('speaking')) {
+    stopAllTts();
+    wrap.classList.add('para-spoke');
+    return;
+  }
+  var ci = parseInt(wrap.dataset.ci, 10), bidx = parseInt(wrap.dataset.bidx, 10);
+  paraFocusDetached = false;
+  clearParaFocus();
+  lastActiveWrap = wrap;
+  lastActiveCi = ci;
+  lastActiveBidx = bidx;
+  updateParaNav();
+  saveLastPos(ci, bidx);
+  wrap.classList.remove('para-spoke');
+  startParaChainTts(wrap, 0);
+}
+
 function getVisibleWrap(arr) {
   var cc = document.getElementById('chapter-content');
   if (!cc) return arr[0] || null;
@@ -7921,7 +7930,7 @@ document.addEventListener('DOMContentLoaded', function () {
   // nav button is where the hand already is when reading with ▼.
   var dnBtn = document.getElementById('para-dn-btn');
   dnBtn.onclick = function () { paraNavGo(1); };
-  dnBtn.title = 'Next paragraph — hold to read several aloud';
+  dnBtn.title = 'Next paragraph (j) — hold to read several aloud';
   bindNavHold(dnBtn, function (x, y) {
     // Start from the card ▼ would move to, so the menu reads as "from here
     // onward" exactly like pressing ▼ would.
@@ -7951,10 +7960,81 @@ document.addEventListener('DOMContentLoaded', function () {
     };
   });
 
+  // ── Keyboard hints (Vimium-style) ─────────────────────────────────────────
+  // f / s / e put a letter on each card on screen; typing it reads that card
+  // aloud / runs smrz / runs esl. Example: "s" then "d" summarizes card "d".
+  // With one card on screen the action runs at once.
+  var HINT_KEYS = 'asdfjklghqwertyuiopzxcvbnm';
+  var hint = null; // { act, map: { letter: wrap }, els: [] }
+  function cardsOnScreen(k) {
+    var box = document.getElementById('chapter-content').getBoundingClientRect();
+    return proseWraps().filter(function (w) {
+      var r = w.getBoundingClientRect();
+      if (r.bottom <= box.top || r.top >= box.bottom) return false;
+      return !k || w.querySelector(':scope > .para-ai-bar [data-k="' + k + '"]');
+    });
+  }
+  function runHintAct(act, w) {
+    if (act === 'tts') tapTtsCard(w);
+    else w.querySelector(':scope > .para-ai-bar [data-k="' + act + '"]').click();
+  }
+  function endHints() {
+    if (!hint) return;
+    hint.els.forEach(function (el) { el.remove(); });
+    hint = null;
+  }
+  function startHints(act) {
+    endHints();
+    var ws = cardsOnScreen(act === 'tts' ? null : act).slice(0, HINT_KEYS.length);
+    if (!ws.length) return;
+    if (ws.length === 1) { runHintAct(act, ws[0]); return; }
+    var top = document.getElementById('chapter-content').getBoundingClientRect().top;
+    hint = { act: act, map: {}, els: [] };
+    ws.forEach(function (w, n) {
+      var r = w.getBoundingClientRect();
+      var el = document.createElement('div');
+      el.className = 'kb-hint';
+      el.textContent = HINT_KEYS[n];
+      el.style.top = (Math.max(r.top, top) + 4) + 'px';
+      el.style.left = (r.left + 4) + 'px';
+      document.body.appendChild(el);
+      hint.map[HINT_KEYS[n]] = w;
+      hint.els.push(el);
+    });
+  }
+  document.getElementById('chapter-content').addEventListener('scroll', endHints);
+  document.addEventListener('pointerdown', endHints);
+  var HINT_ACTS = { f: 'tts', s: 'sum', e: 'esl' };
+
+  function isTyping(e) {
+    var tag = (e.target && e.target.tagName) || '';
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!(e.target && e.target.isContentEditable);
+  }
+  // Letter keys, plain or with Alt: hints, q = ⦿ toggle, j/k = ▼/▲. Caught on
+  // window in the capture phase and stopped there, so keyboard extensions
+  // (Vimium, Surfingkeys) do not also act on them; other keys pass through.
+  window.addEventListener('keydown', function (e) {
+    if (isTyping(e)) return;
+    var key = (e.key || '').toLowerCase();
+    function take() { e.preventDefault(); e.stopImmediatePropagation(); }
+    if (hint) {
+      if (/^(alt|shift|control|meta)$/.test(key)) return;
+      take();
+      var hw = hint.map[key], act = hint.act;
+      endHints();
+      if (hw) runHintAct(act, hw);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.shiftKey || key.length !== 1) return;
+    if (HINT_ACTS[key]) { take(); startHints(HINT_ACTS[key]); }
+    else if (key === 'q') { take(); modeBtn.onclick(); }
+    else if (key === 'j') { take(); dnBtn.click(); }
+    else if (key === 'k') { take(); document.getElementById('para-up-btn').click(); }
+  }, true);
+
   // ── Global keyboard shortcuts ─────────────────────────────────────────────
   document.addEventListener('keydown', function (e) {
-    var tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (isTyping(e)) return;
 
     // Space — pause/stop TTS; keep tts-initiated indicator
     if (e.key === ' ') {
