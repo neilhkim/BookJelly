@@ -899,7 +899,13 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
   position: fixed; z-index: 9999; pointer-events: none;
   font: bold 13px/1 monospace; padding: 3px 6px; border-radius: 4px;
   background: var(--tts); color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4);
+  text-transform: uppercase;
 }
+.kb-hint[hidden] { display: none; }
+.kb-hint .typed { opacity: .45; }
+/* Labels that overlap others: Shift rotates which one is on top. */
+.kb-hint.stacked { outline: 1px solid #fff; }
+.kb-hint.stacked:not(.front) { opacity: .75; }
 /* Stop-all-TTS button */
 #para-nav #tts-stop-btn {
   width: 40px; height: 40px; font-size: 17px;
@@ -2909,6 +2915,9 @@ function buildCard(opts) {
   }
   function renderAsk() {
     if (suggestions === null) loadSuggestions();
+    // Keep what the reader is typing when suggestions arrive and redraw this.
+    var oldInp = askEl.querySelector('input');
+    var typed = oldInp ? oldInp.value : '', hadFocus = oldInp && document.activeElement === oldInp;
     askEl.innerHTML = '';
     if (!suggestions.length) {
       var wait = document.createElement('div');
@@ -2931,6 +2940,8 @@ function buildCard(opts) {
     inp.onclick = function (e) { e.stopPropagation(); };
     row.appendChild(inp); row.appendChild(go);
     askEl.appendChild(row);
+    inp.value = typed;
+    if (hadFocus) inp.focus({ preventScroll: true });
   }
   // Answers pile up in the tab as "Q: … / A: …", so they are saved like any
   // other tab and earlier answers serve as context for follow-ups.
@@ -3040,7 +3051,8 @@ function buildCard(opts) {
   // state matches what is actually playing.
   card.__speak = function (text) { startCardTts(text); };
   if (opts.initial) {
-    if (tabs[opts.initial] && tabs[opts.initial].text) show(opts.initial);
+    if (cardTask(opts.initial).ask) { ensureTab(opts.initial); show(opts.initial); }
+    else if (tabs[opts.initial] && tabs[opts.initial].text) show(opts.initial);
     else run(opts.initial);
   }
   return card;
@@ -5469,6 +5481,33 @@ function goChapter(i, skipScrollReset) {
         bindAiSpanHold(eslBtn2, wrap, 'esl', 'card-esl', 'cards', 'Hard words in');
         eslBtn2.title = 'Hard words in this card — hold to span several';
 
+        // Ask AI: opens the card on its ask tab with the prompt focused. The
+        // question goes out with this card plus the cards before and after it.
+        var aiBtn2 = document.createElement('button');
+        aiBtn2.className = 'ai-sum-btn';
+        aiBtn2.textContent = 'ai';
+        aiBtn2.dataset.k = 'ai';
+        aiBtn2.title = 'Ask AI about this card (uses the cards before and after as context)';
+        (function (b2, w, capturedBidx) {
+          aiBtn2.onclick = function (e) {
+            e.stopPropagation();
+            var existing = w.querySelector('.card-ai');
+            if (existing) { existing.remove(); return; }
+            var c = buildCard({
+              getText: function () { return b2.textContent; },
+              getContext: function () { return paraContext(w); },
+              ci: i, bidx: 'a' + capturedBidx, srcLabel: 'paragraph',
+              buttons: CARD_BUTTONS,
+              initial: 'ai', inline: true,
+              spanWrap: w,
+            });
+            c.classList.add('card-ai');
+            prependCardToWrap(c, w);
+            var inp = c.querySelector('.card-ask input');
+            if (inp) inp.focus({ preventScroll: true });
+          };
+        })(blk, wrap, currentBidx);
+
         // Everything else: opens the card with no task run, so the reader
         // picks from the full set rather than paying for a summary first.
         var othBtn2 = document.createElement('button');
@@ -5582,6 +5621,7 @@ function goChapter(i, skipScrollReset) {
 
         if (isSubstantial) aiBar.appendChild(sumBtn2);
         if (isSubstantial) aiBar.appendChild(eslBtn2);
+        if (isSubstantial) aiBar.appendChild(aiBtn2);
         if (isSubstantial) aiBar.appendChild(othBtn2);
         aiBar.appendChild(untilBtn2);
         aiBar.appendChild(fromBtn2);
@@ -7960,12 +8000,41 @@ document.addEventListener('DOMContentLoaded', function () {
     };
   });
 
-  // ── Keyboard hints (Vimium-style) ─────────────────────────────────────────
-  // f / s / e put a letter on each card on screen; typing it reads that card
-  // aloud / runs smrz / runs esl. Example: "s" then "d" summarizes card "d".
-  // With one card on screen the action runs at once.
+  // ── Keyboard hints (Surfingkeys / Vimium style) ───────────────────────────
+  // f labels everything clickable on screen (card text counts: it reads the
+  // card aloud). t / s / e / a label only cards: read aloud / smrz / esl / ai.
+  // Type a label to act, e.g. "f" then "sd". Backspace undoes a letter, Shift
+  // brings hidden labels in a stack of overlapping ones to the front.
   var HINT_KEYS = 'asdfjklghqwertyuiopzxcvbnm';
-  var hint = null; // { act, map: { letter: wrap }, els: [] }
+  var CLICK_SEL = 'a[href], button, input, select, textarea, summary, label, [role="button"], '
+    + '[role="tab"], [role="link"], [onclick], [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+  var hint = null; // { items: [{ label, el, run, tag }], typed, stacks: [[item…]] }
+
+  // Prefix-free labels, shortest first: with 26 keys, up to 26 one-letter
+  // labels; more targets turn some into two-letter ones ("a", …, "pa", "ps").
+  function hintLabels(n) {
+    var hs = [''], off = 0;
+    while (hs.length - off < n || hs.length === 1) {
+      var h = hs[off++];
+      for (var c = 0; c < HINT_KEYS.length; c++) hs.push(h + HINT_KEYS[c]);
+    }
+    return hs.slice(off, off + n);
+  }
+  function onScreen(el) {
+    var r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0
+      || r.top >= innerHeight || r.left >= innerWidth) return false;
+    if (el.checkVisibility && !el.checkVisibility({ checkVisibilityCSS: true })) return false;
+    // Skip what something else covers: probe the centre and the top-left.
+    var pts = [[(r.left + r.right) / 2, (r.top + r.bottom) / 2], [r.left + 2, r.top + 2]];
+    for (var i = 0; i < pts.length; i++) {
+      var x = Math.min(Math.max(pts[i][0], 0), innerWidth - 1);
+      var y = Math.min(Math.max(pts[i][1], 0), innerHeight - 1);
+      var hit = document.elementFromPoint(x, y);
+      if (hit && (el.contains(hit) || hit.contains(el))) return true;
+    }
+    return false;
+  }
   function cardsOnScreen(k) {
     var box = document.getElementById('chapter-content').getBoundingClientRect();
     return proseWraps().filter(function (w) {
@@ -7974,59 +8043,160 @@ document.addEventListener('DOMContentLoaded', function () {
       return !k || w.querySelector(':scope > .para-ai-bar [data-k="' + k + '"]');
     });
   }
-  function runHintAct(act, w) {
-    if (act === 'tts') tapTtsCard(w);
-    else w.querySelector(':scope > .para-ai-bar [data-k="' + act + '"]').click();
-  }
-  function endHints() {
-    if (!hint) return;
-    hint.els.forEach(function (el) { el.remove(); });
-    hint = null;
-  }
-  function startHints(act) {
-    endHints();
-    var ws = cardsOnScreen(act === 'tts' ? null : act).slice(0, HINT_KEYS.length);
-    if (!ws.length) return;
-    if (ws.length === 1) { runHintAct(act, ws[0]); return; }
-    var top = document.getElementById('chapter-content').getBoundingClientRect().top;
-    hint = { act: act, map: {}, els: [] };
-    ws.forEach(function (w, n) {
-      var r = w.getBoundingClientRect();
-      var el = document.createElement('div');
-      el.className = 'kb-hint';
-      el.textContent = HINT_KEYS[n];
-      el.style.top = (Math.max(r.top, top) + 4) + 'px';
-      el.style.left = (r.left + 4) + 'px';
-      document.body.appendChild(el);
-      hint.map[HINT_KEYS[n]] = w;
-      hint.els.push(el);
+  function cardItems(act) {
+    return cardsOnScreen(act === 'tts' ? null : act).map(function (w) {
+      return {
+        el: w,
+        run: act === 'tts' ? function () { tapTtsCard(w); }
+          : function () { w.querySelector(':scope > .para-ai-bar [data-k="' + act + '"]').click(); },
+      };
     });
   }
-  document.getElementById('chapter-content').addEventListener('scroll', endHints);
+  function pressEl(el) {
+    if (el.matches('input, textarea, select, [contenteditable="true"]')) { el.focus(); return; }
+    el.click();
+  }
+  function clickItems() {
+    var items = [], blocks = new Map();
+    cardsOnScreen().forEach(function (w) { blocks.set(blockOf(w), w); });
+    blocks.forEach(function (w, b) {
+      if (onScreen(b)) items.push({ el: b, run: function () { tapTtsCard(w); } });
+    });
+    var all = document.body.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      // A card's box and its text both read it aloud; label only the text.
+      if (blocks.has(el) || el.classList.contains('kb-hint') || el.classList.contains('para-wrap')) continue;
+      if (el.matches(CLICK_SEL)) {
+        if (el.disabled) continue;
+      } else {
+        // Anything else with a pointer cursor, but only where the cursor
+        // starts: children inherit it, so a button's inner span is skipped.
+        var p = el.parentElement;
+        if (p && p.closest(CLICK_SEL)) continue;
+        if (getComputedStyle(el).cursor !== 'pointer') continue;
+        if (p && getComputedStyle(p).cursor === 'pointer') continue;
+      }
+      if (onScreen(el)) items.push({ el: el, run: pressEl.bind(null, el) });
+    }
+    return items;
+  }
+
+  function endHints() {
+    if (!hint) return;
+    hint.items.forEach(function (it) { it.tag.remove(); });
+    hint = null;
+  }
+  function startHints(items, autoRun) {
+    endHints();
+    if (!items.length) return;
+    if (autoRun && items.length === 1) { items[0].run(); return; }
+    var labels = hintLabels(items.length);
+    hint = { items: items, typed: '', stacks: [] };
+    items.forEach(function (it, n) {
+      it.label = labels[n];
+      it.tag = document.createElement('div');
+      it.tag.className = 'kb-hint';
+      document.body.appendChild(it.tag);
+    });
+    placeHints();
+    drawHints();
+    findStacks();
+  }
+  // Pin each label to its target's top-left (inside the reading pane for
+  // cards). Rerun on scroll, so TTS auto-scroll moves labels instead of
+  // closing them.
+  function placeHints() {
+    if (!hint) return;
+    var ccTop = document.getElementById('chapter-content').getBoundingClientRect().top;
+    hint.items.forEach(function (it) {
+      var r = it.el.getBoundingClientRect();
+      var minTop = it.el.closest('#chapter-content') ? ccTop : 0;
+      it.tag.style.top = (Math.max(r.top, minTop) + 2) + 'px';
+      it.tag.style.left = (Math.max(r.left, 0) + 2) + 'px';
+    });
+  }
+  // Group labels whose boxes overlap (directly or through a chain), so Shift
+  // can rotate which one of each group is on top.
+  function findStacks() {
+    var its = hint.items, seen = [];
+    var rs = its.map(function (it) { return it.tag.getBoundingClientRect(); });
+    function hits(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
+    its.forEach(function (it, i) {
+      if (seen[i]) return;
+      var stack = [it], q = [i];
+      seen[i] = true;
+      while (q.length) {
+        var k = q.pop();
+        for (var j = 0; j < its.length; j++) {
+          if (!seen[j] && hits(rs[k], rs[j])) { seen[j] = true; stack.push(its[j]); q.push(j); }
+        }
+      }
+      if (stack.length > 1) {
+        stack.forEach(function (s) { s.tag.classList.add('stacked'); });
+        hint.stacks.push(stack);
+      }
+    });
+    layerStacks();
+  }
+  function layerStacks() {
+    hint.stacks.forEach(function (s) {
+      s.forEach(function (it, n) {
+        it.tag.style.zIndex = 10000 + s.length - n;
+        it.tag.classList.toggle('front', n === 0);
+      });
+    });
+  }
+  function rotateStacks() {
+    hint.stacks.forEach(function (s) { s.push(s.shift()); });
+    layerStacks();
+  }
+  // Show labels that still match what was typed, typed part dimmed.
+  function drawHints() {
+    var t = hint.typed;
+    hint.items.forEach(function (it) {
+      var ok = it.label.indexOf(t) === 0;
+      it.tag.hidden = !ok;
+      if (ok) it.tag.innerHTML = '<span class="typed">' + t + '</span>' + it.label.slice(t.length);
+    });
+  }
+  function hintKey(key) {
+    if (key === 'shift') { rotateStacks(); return; }
+    if (key === 'backspace') { hint.typed = hint.typed.slice(0, -1); drawHints(); return; }
+    if (key.length !== 1 || HINT_KEYS.indexOf(key) === -1) { endHints(); return; }
+    var t = hint.typed + key;
+    var left = hint.items.filter(function (it) { return it.label.indexOf(t) === 0; });
+    if (!left.length) { endHints(); return; }
+    if (left.length === 1 && left[0].label === t) { var go = left[0].run; endHints(); go(); return; }
+    hint.typed = t;
+    drawHints();
+  }
+  document.addEventListener('scroll', placeHints, true);
+  window.addEventListener('resize', endHints);
   document.addEventListener('pointerdown', endHints);
-  var HINT_ACTS = { f: 'tts', s: 'sum', e: 'esl' };
+  var CARD_HINTS = { t: 'tts', s: 'sum', e: 'esl', a: 'ai' };
 
   function isTyping(e) {
     var tag = (e.target && e.target.tagName) || '';
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!(e.target && e.target.isContentEditable);
   }
-  // Letter keys, plain or with Alt: hints, q = ⦿ toggle, j/k = ▼/▲. Caught on
-  // window in the capture phase and stopped there, so keyboard extensions
-  // (Vimium, Surfingkeys) do not also act on them; other keys pass through.
+  // Letter keys, plain or with Alt: f / t / s / e / a hints, q = ⦿ toggle,
+  // j / k = ▼ / ▲. Caught on window in the capture phase and stopped there,
+  // so keyboard extensions (Vimium, Surfingkeys) do not also act on them;
+  // other keys pass through.
   window.addEventListener('keydown', function (e) {
-    if (isTyping(e)) return;
     var key = (e.key || '').toLowerCase();
     function take() { e.preventDefault(); e.stopImmediatePropagation(); }
     if (hint) {
-      if (/^(alt|shift|control|meta)$/.test(key)) return;
+      if (/^(alt|control|meta)$/.test(key)) return;
       take();
-      var hw = hint.map[key], act = hint.act;
-      endHints();
-      if (hw) runHintAct(act, hw);
+      hintKey(key);
       return;
     }
+    if (isTyping(e)) return;
     if (e.ctrlKey || e.metaKey || e.shiftKey || key.length !== 1) return;
-    if (HINT_ACTS[key]) { take(); startHints(HINT_ACTS[key]); }
+    if (key === 'f') { take(); startHints(clickItems(), false); }
+    else if (CARD_HINTS[key]) { take(); startHints(cardItems(CARD_HINTS[key]), true); }
     else if (key === 'q') { take(); modeBtn.onclick(); }
     else if (key === 'j') { take(); dnBtn.click(); }
     else if (key === 'k') { take(); document.getElementById('para-up-btn').click(); }
