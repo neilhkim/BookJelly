@@ -192,6 +192,16 @@ select, input[type=text], input[type=password] {
   background: var(--accent-dim); border-color: var(--accent); color: var(--text);
 }
 #file-in { display: none; }
+#recent-wrap { position: relative; flex: 0 0 auto; }
+#recent-btn { white-space: nowrap; font-size: 13px; padding: 5px 11px; }
+#recent-list {
+  position: absolute; top: 100%; right: 0; margin-top: 4px; z-index: 50;
+  min-width: 240px; max-width: 80vw; max-height: 60vh; overflow: auto;
+  background: var(--bg); border: 1px solid var(--accent); border-radius: 6px; padding: 4px;
+}
+#recent-list button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; font-size: 13px; }
+#recent-list button:hover { background: var(--accent-dim); }
+#recent-list small { color: var(--dim); }
 
 /* ── Reader ── */
 #reader { flex: 1; display: none; flex-direction: column; min-height: 0; }
@@ -1236,6 +1246,10 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
     </span>
     <div id="book-info" hidden></div>
     <button id="open-btn" style="white-space:nowrap;flex:0 0 auto;font-size:13px;padding:5px 11px">Open EPUB</button>
+    <div id="recent-wrap">
+      <button id="recent-btn" title="Recently opened books">Recent</button>
+      <div id="recent-list" hidden></div>
+    </div>
     <div id="view-seg" class="map-seg" hidden>
       <button id="view-read-btn" class="on" title="Reading view">📖</button>
       <button id="view-map-btn" title="Map view">⬡</button>
@@ -1411,6 +1425,56 @@ function idbSet(key, val) {
       req.onsuccess = function () { res(); };
       req.onerror = function () { rej(req.error); };
     });
+  });
+}
+
+function idbDel(key) {
+  return openIdb().then(function (d) {
+    d.transaction('kv', 'readwrite').objectStore('kv').delete(key);
+  });
+}
+
+// ── Recent books ──────────────────────────────────────────────────────────────
+// A book is remembered once the reader has clicked or pressed keys in it
+// RECENT_MIN_ACTIONS times. The file itself is kept in IndexedDB.
+var RECENT_MIN_ACTIONS = 3, RECENT_MAX = 10;
+var curFile = null, curActions = 0;
+function noteAction() {
+  if (!curFile || !book || curActions >= RECENT_MIN_ACTIONS) return;
+  if (++curActions === RECENT_MIN_ACTIONS) saveRecent();
+}
+document.addEventListener('click', noteAction, true);
+document.addEventListener('keydown', noteAction, true);
+
+function saveRecent() {
+  var id = bookKey, f = curFile;
+  idbGet('recent').then(function (list) {
+    list = (list || []).filter(function (r) { return r.id !== id; });
+    list.unshift({ id: id, name: f.name, title: book.title, author: book.creator, t: Date.now() });
+    list.slice(RECENT_MAX).forEach(function (r) { idbDel('rb:' + r.id); });
+    return idbSet('rb:' + id, f.buf).then(function () { return idbSet('recent', list.slice(0, RECENT_MAX)); });
+  }).catch(function () {});
+}
+
+function showRecent() {
+  var box = document.getElementById('recent-list');
+  if (!box.hidden) { box.hidden = true; return; }
+  idbGet('recent').catch(function () {}).then(function (list) {
+    box.textContent = '';
+    if (!list || !list.length) box.textContent = 'Nothing yet. Books show up here after a few actions.';
+    (list || []).forEach(function (r) {
+      var b = document.createElement('button');
+      b.textContent = r.title || r.name;
+      if (r.author) { var s = document.createElement('small'); s.textContent = ' · ' + r.author; b.appendChild(s); }
+      b.onclick = function () {
+        box.hidden = true;
+        idbGet('rb:' + r.id).then(function (buf) {
+          if (buf) openBuffer(r.name, buf);
+        });
+      };
+      box.appendChild(b);
+    });
+    box.hidden = false;
   });
 }
 
@@ -7858,13 +7922,17 @@ function buildSettings() {
 }
 
 // ── Load file ─────────────────────────────────────────────────────────────────
+async function openBuffer(name, buf) {
+  idbSet('lastEpub', { name: name, buf: buf }).catch(function () {});
+  renderBook(await parseBook(buf));
+  curFile = { name: name, buf: buf };
+  curActions = 0;
+}
 async function loadFile(file) {
   document.getElementById('book-title-text').textContent = 'Loading…';
   document.getElementById('book-author-text').textContent = '';
   try {
-    var buf = await file.arrayBuffer();
-    idbSet('lastEpub', { name: file.name, buf: buf }).catch(function () {});
-    renderBook(await parseBook(buf));
+    await openBuffer(file.name, await file.arrayBuffer());
   } catch (e) {
     document.getElementById('book-title-text').textContent = '';
     alert('Could not open book:\n\n' + e.message); console.error(e);
@@ -7962,7 +8030,7 @@ document.addEventListener('DOMContentLoaded', function () {
   idbGet('lastEpub').then(function (last) {
     if (!last || !last.buf || book) return;
     document.getElementById('book-title-text').textContent = 'Reopening "' + last.name + '"…';
-    parseBook(last.buf).then(function (b) { renderBook(b); }).catch(function () {
+    parseBook(last.buf).then(function (b) { renderBook(b); curFile = last; curActions = 0; }).catch(function () {
       document.getElementById('book-title-text').textContent = '';
     });
   }).catch(function () {});
@@ -7970,6 +8038,10 @@ document.addEventListener('DOMContentLoaded', function () {
   function openPicker() { document.getElementById('file-in').click(); }
   document.getElementById('open-big').onclick = openPicker;
   document.getElementById('open-btn').onclick = openPicker;
+  document.getElementById('recent-btn').onclick = showRecent;
+  document.addEventListener('mousedown', function (e) {
+    if (!document.getElementById('recent-wrap').contains(e.target)) document.getElementById('recent-list').hidden = true;
+  }, true);
   document.getElementById('file-in').onchange = function (e) { var f = e.target.files[0]; if (f) loadFile(f); };
 
   var drop = document.getElementById('drop-screen');
