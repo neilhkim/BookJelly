@@ -5429,22 +5429,16 @@ function goChapter(i, skipScrollReset) {
     if (initial === 'ai') chOpts.initial = 'ai';
     chOpts.onContinue = function (k, from) { return spawnContinuationCard(chOpts, k, from); };
     var card = buildCard(chOpts);
-    // End of the chapter, not under the heading: the card covers the chapter,
-    // so it belongs where its coverage finishes. If the source had to be
-    // clipped that is the last paragraph the pass actually reached, not the
-    // chapter end — placeCardAtCoverageEnd moves it there once the run lands.
+    // Top of the chapter, just above the #1 card.
     var allWraps = proseWraps();
-    if (allWraps.length) appendCardToWrap(card, allWraps[allWraps.length - 1]);
+    if (allWraps.length) allWraps[0].parentNode.insertBefore(card, allWraps[0]);
     else sumBar.after(card);
     if (initial === 'ai') {
       var inp = card.querySelector('.card-ask input');
       if (inp) inp.focus({ preventScroll: true });
       return;
     }
-    var chSrc = chOpts.getText();
-    card.__runOrShow(initial, function () {
-      placeCardAtCoverageEnd(card, initial, chSrc);
-    });
+    card.__runOrShow(initial);
   }
   sumBtn.onclick = function () { openChapterCard('sum'); };
   funBtn.onclick = function () { openChapterCard('fun'); };
