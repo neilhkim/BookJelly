@@ -192,6 +192,12 @@ select, input[type=text], input[type=password] {
   background: var(--accent-dim); border-color: var(--accent); color: var(--text);
 }
 #file-in { display: none; }
+::highlight(bj-search) { background: #ffe066; color: #000; }
+::highlight(bj-search-cur) { background: #ff9f1a; color: #000; }
+#search-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: none; background: var(--bg); border-top: 1px solid var(--accent); padding: 4px 8px; }
+#search-bar span { color: var(--dim); margin-right: 4px; }
+#search-bar input { width: calc(100% - 30px); font-size: 14px; background: none; border: 0; color: var(--text); outline: none; }
+#search-bar.nomatch { border-top-color: #e5484d; }
 #recent-wrap { position: relative; flex: 0 0 auto; }
 #recent-btn { white-space: nowrap; font-size: 13px; padding: 5px 11px; }
 #recent-list {
@@ -8420,6 +8426,82 @@ document.addEventListener('DOMContentLoaded', function () {
   // Run an action and remember it for ".".
   function act(fn) { lastAct = fn; fn(); }
   var lastG = 0, numBuf = null, markMode = null;
+  // ── Search (this chapter, ignoring case) ──
+  var searchQ = '', searchDir = 1, searchMatches = [], searchIdx = -1;
+  var searchBar = document.createElement('div');
+  searchBar.id = 'search-bar';
+  searchBar.innerHTML = '<span></span><input type="text" autocomplete="off" spellcheck="false">';
+  document.body.appendChild(searchBar);
+  var searchIn = searchBar.querySelector('input'), searchSym = searchBar.querySelector('span');
+  function openSearch(dir) {
+    searchDir = dir; searchSym.textContent = dir > 0 ? '/' : '?';
+    searchBar.classList.remove('nomatch');
+    searchBar.style.display = 'block';
+    searchIn.value = ''; searchIn.focus();
+  }
+  function closeSearch() { searchBar.style.display = 'none'; searchIn.blur(); }
+  searchIn.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      searchQ = searchIn.value;
+      if (!searchQ) { clearSearch(); closeSearch(); return; }
+      if (searchFind(searchDir, true)) closeSearch(); else searchBar.classList.add('nomatch');
+    }
+  });
+  function clearSearch() {
+    searchMatches = []; searchIdx = -1;
+    if (window.CSS && CSS.highlights) { CSS.highlights.delete('bj-search'); CSS.highlights.delete('bj-search-cur'); }
+  }
+  // Ranges over every match in the chapter's paragraph text (not the cards).
+  function collectMatches() {
+    var q = searchQ.toLowerCase(), out = [];
+    document.querySelectorAll('#content-inner > .para-wrap').forEach(function (w) {
+      var el = w.firstElementChild;
+      if (!el) return;
+      var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n;
+      while ((n = tw.nextNode())) {
+        var t = n.nodeValue.toLowerCase(), i = t.indexOf(q);
+        while (i !== -1) {
+          var r = document.createRange();
+          r.setStart(n, i); r.setEnd(n, i + q.length);
+          out.push(r);
+          i = t.indexOf(q, i + q.length);
+        }
+      }
+    });
+    return out;
+  }
+  function showMatch(i) {
+    searchIdx = i;
+    var r = searchMatches[i];
+    if (window.CSS && CSS.highlights) {
+      CSS.highlights.set('bj-search', new Highlight(...searchMatches));
+      CSS.highlights.set('bj-search-cur', new Highlight(r));
+    }
+    r.startContainer.parentElement.scrollIntoView({ block: 'center' });
+  }
+  // fresh: start from the card in view; otherwise step from the current match.
+  function searchFind(dir, fresh) {
+    var prev = searchMatches[searchIdx];
+    if (prev && !prev.startContainer.isConnected) fresh = true;
+    searchMatches = collectMatches();
+    var n = searchMatches.length;
+    if (!n) { clearSearch(); return false; }
+    var i;
+    if (fresh || searchIdx < 0 || searchIdx >= n) {
+      var w = curWrap(), ref = document.createRange();
+      if (w) ref.selectNode(w); else ref.setStart(document.body, 0);
+      var after = searchMatches.findIndex(function (r) { return r.compareBoundaryPoints(Range.START_TO_START, ref) >= 0; });
+      if (dir > 0) i = after === -1 ? 0 : after;
+      else i = (after === -1 ? n : after) - 1;
+      if (i < 0) i = n - 1;
+    } else i = (searchIdx + dir + n) % n;
+    showMatch(i);
+    return true;
+  }
+  function searchStep(dir) { if (searchQ) searchFind(dir, false); }
+
   function useMark(mode, k) {
     var d = getBookData(), glob = k !== k.toLowerCase();
     d.marks = d.marks || { local: {}, global: {} };
@@ -8453,6 +8535,11 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     if (isTyping(e)) return;
+    // / ? open the search bar (forward, backward); n repeats, N repeats reversed.
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && book) {
+      if (e.key === '/' || e.key === '?') { take(); openSearch(e.key === '/' ? 1 : -1); return; }
+      if (e.key === 'n' || e.key === 'N') { take(); searchStep(e.key === 'n' ? searchDir : -searchDir); return; }
+    }
     // m{a-z}: mark this card within the chapter; m{A-Z}: mark across chapters.
     // '{x} or `{x}: jump to it.
     if (markMode && !e.ctrlKey && !e.metaKey && !e.altKey) {
