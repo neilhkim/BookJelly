@@ -5189,6 +5189,10 @@ function bindCardNum(numEl, wrap, ci, bidx) {
 }
 
 // ── Paragraph context menu (shared popup, used by the TTS-count menu) ────────
+// Prefix menu entries with 1., 2., … so the digit keys can pick them.
+function numberMenuItems(m) {
+  Array.prototype.forEach.call(m.children, function (b, i) { b.textContent = (i + 1) + '. ' + b.textContent; });
+}
 function hideParaCtxMenu() {
   var m = document.getElementById('para-ctx-menu');
   if (m) m.style.display = 'none';
@@ -5337,12 +5341,15 @@ function goChapter(i, skipScrollReset) {
   var sumBar = document.createElement('div');
   sumBar.className = 'sum-bar';
   var sumBtn = document.createElement('button');
+  sumBtn.id = 'ch-sum-btn';
   sumBtn.textContent = '✦ smrz ch.';
   sumBtn.title = 'Summarize this chapter';
   var funBtn = document.createElement('button');
+  funBtn.id = 'ch-fun-btn';
   funBtn.textContent = '🎉 Fun!';
   funBtn.title = 'Retell the chapter in a witty, fun way';
   var aiChBtn = document.createElement('button');
+  aiChBtn.id = 'ch-ai-btn';
   aiChBtn.textContent = 'ai';
   aiChBtn.title = 'Ask AI about this chapter';
   // Both buttons open the same kind of full-width card, in the same spot,
@@ -7247,6 +7254,7 @@ function showAiSpanMenu(x, y, startWrap, task, cls, label, verb) {
     };
     m.appendChild(b);
   });
+  numberMenuItems(m);
   m.style.display = 'flex';
   var w = 190, h = 250;
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
@@ -7358,6 +7366,7 @@ function showShoCountMenu(x, y, offset, task) {
     b.onclick = function (e) { e.stopPropagation(); hideParaCtxMenu(); shoSpanAndSpeak(n, offset, task); };
     m.appendChild(b);
   });
+  numberMenuItems(m);
   m.style.display = 'flex';
   var w = 230, h = 215;
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
@@ -8096,9 +8105,12 @@ document.addEventListener('DOMContentLoaded', function () {
   // Card keys (no f needed), on the selected card or the one on screen:
   //   p play/pause   s smrz   e esl   a ai   o other
   //   h / l go up / down a level (card -> its summary card)   j / k next / prev
+  //   c  fold the selected summary's cards into a block, or open a hidden card's block
+  //   Shift+S / E / O  menu of how many cards to run over (digits 1-6 pick), Shift+T same for su+t
+  //   Shift+A  ask AI about the chapter
   //   + / - font size   . repeat the last action
   var POOL = 'asdfgqwertcb';
-  var ALL_KEYS = POOL + 'zxv1234';
+  var ALL_KEYS = POOL + 'zxv1234567';
   var FIXED_HINTS = {
     'ch-prev-btn': 'z', 'ch-next-btn': 'x',
     'theme-btn': 'vt', 'cfg-btn': 'vs', 'open-btn': 'vo', 'menu-btn': 'vb',
@@ -8106,6 +8118,7 @@ document.addEventListener('DOMContentLoaded', function () {
     'tab-toc': 'vc', 'tab-favs': 'vf',
     'para-mode-btn': 'vq', 'para-up-btn': 'vw', 'para-dn-btn': 've',
     'para-sho-cur-btn': 'v1', 'para-sho-btn': 'v2', 'para-sum-cur-btn': 'v3', 'para-sum-btn': 'v4',
+    'ch-sum-btn': 'v5', 'ch-ai-btn': 'v6', 'ch-fun-btn': 'v7',
     'para-goto-btn': 'vg', 'tts-stop-btn': 'vx', 'font-inc-btn': 'va', 'font-dec-btn': 'vz',
   };
   var CLICK_SEL = 'a[href], button, input, select, textarea, summary, label, [role="button"], '
@@ -8303,7 +8316,17 @@ document.addEventListener('DOMContentLoaded', function () {
     // A card hidden in a block is never read or acted on; only its summary is.
     if (w.classList.contains('span-hidden') && !c && key !== 'l') return;
     if (w.classList.contains('span-hidden') && c && 'seao'.indexOf(key) !== -1) return;
-    if (key === 'p') {
+    if (key === 'c') {
+      if (c && c.dataset.span) {
+        var m = c.dataset.span.match(/(\d+)-(\d+)$/);
+        if (m) collapseRange(+m[1], +m[2]);
+      } else if (w.classList.contains('span-hidden')) {
+        // Open the whole block this card sits in.
+        var blk = w.previousElementSibling;
+        while (blk && !blk.classList.contains('span-block')) blk = blk.previousElementSibling;
+        if (blk) blk.click();
+      }
+    } else if (key === 'p') {
       if (c) c.querySelector('.card-body').click(); else tapTtsCard(w);
     } else if (key === 'h') {
       setChild(null);
@@ -8316,6 +8339,18 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
   var CARD_KEYS = { s: 'sum', e: 'esl', a: 'ai', o: 'oth' };
+  // Shift+key: the long-press menu, put next to the card's bar.
+  var SPAN_MENUS = { s: ['sum', 'card-para', 'Summarize'], e: ['esl', 'card-esl', 'Hard words in'], o: [null, 'card-oth', 'Other tasks for'] };
+  function shiftKey(key) {
+    if (key === 'a') { var b = document.getElementById('ch-ai-btn'); if (b) b.click(); return; }
+    var w = curWrap();
+    if (!w || w.classList.contains('span-hidden')) return;
+    var bar = w.querySelector(':scope > .para-ai-bar');
+    var r = (bar || w).getBoundingClientRect();
+    if (key === 't') { showShoCountMenu(r.left + 20, r.bottom, 0, 'sum'); return; }
+    var sm = SPAN_MENUS[key];
+    if (sm && bar) showAiSpanMenu(r.left + 20, r.bottom, w, sm[0], sm[1], 'cards', sm[2]);
+  }
   // Run an action and remember it for ".".
   function act(fn) { lastAct = fn; fn(); }
 
@@ -8332,12 +8367,18 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     if (isTyping(e)) return;
-    if (e.ctrlKey || e.metaKey || key.length !== 1 || (e.shiftKey && key !== '+')) return;
+    if (e.ctrlKey || e.metaKey || key.length !== 1) return;
+    var menu = document.getElementById('para-ctx-menu');
+    if (menu && menu.style.display === 'flex' && /^[1-9]$/.test(key) && menu.children[key - 1]) {
+      take(); menu.children[key - 1].click(); return;
+    }
+    if (e.shiftKey && 'seoat'.indexOf(key) !== -1) { take(); act(function () { shiftKey(key); }); return; }
+    if (e.shiftKey && key !== '+') return;
     if (key === 'f') { take(); startHints(clickItems()); }
     else if (key === '.') { take(); if (lastAct) lastAct(); }
     else if (key === '+' || key === '=') { take(); act(function () { changeFontSize(1); }); }
     else if (key === '-') { take(); act(function () { changeFontSize(-1); }); }
-    else if ('pshlaeo'.indexOf(key) !== -1) { take(); act(function () { cardKey(key); }); }
+    else if ('pshlaeoc'.indexOf(key) !== -1) { take(); act(function () { cardKey(key); }); }
     else if (key === 'q') { take(); act(function () { modeBtn.onclick(); }); }
     else if (key === 'j') { take(); act(function () { dnBtn.click(); }); }
     else if (key === 'k') { take(); act(function () { document.getElementById('para-up-btn').click(); }); }
