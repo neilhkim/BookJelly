@@ -2257,7 +2257,7 @@ var CARD_TASKS = [
         + 'Plain prose, no preamble.';
     },
     maxWords: function (src) { return mirrorCap(srcWordCount(src)); } },
-  { k: 'bul', label: '• b', title: 'Bullets',
+  { k: 'bul', label: '• bp', title: 'Bullets',
     prompt: function (src) {
       var w = srcWordCount(src), cap = bulCap(w);
       // Fewer bullets on a short passage: 4-6 one-line bullets on a 50-word
@@ -5287,16 +5287,20 @@ function goChapter(i, skipScrollReset) {
   var funBtn = document.createElement('button');
   funBtn.textContent = '🎉 Fun!';
   funBtn.title = 'Retell the chapter in a witty, fun way';
+  var aiChBtn = document.createElement('button');
+  aiChBtn.textContent = 'ai';
+  aiChBtn.title = 'Ask AI about this chapter';
   // Both buttons open the same kind of full-width card, in the same spot,
   // right after the bar — the only difference is which task it starts on.
   function openChapterCard(initial) {
-    sumBtn.disabled = true; funBtn.disabled = true;
+    if (initial !== 'ai') { sumBtn.disabled = true; funBtn.disabled = true; }
     var chOpts = {
       getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
       buttons: CARD_BUTTONS,
       cites: true,
     };
+    if (initial === 'ai') chOpts.initial = 'ai';
     chOpts.onContinue = function (k, from) { return spawnContinuationCard(chOpts, k, from); };
     var card = buildCard(chOpts);
     // End of the chapter, not under the heading: the card covers the chapter,
@@ -5306,6 +5310,11 @@ function goChapter(i, skipScrollReset) {
     var allWraps = proseWraps();
     if (allWraps.length) appendCardToWrap(card, allWraps[allWraps.length - 1]);
     else sumBar.after(card);
+    if (initial === 'ai') {
+      var inp = card.querySelector('.card-ask input');
+      if (inp) inp.focus({ preventScroll: true });
+      return;
+    }
     var chSrc = chOpts.getText();
     card.__runOrShow(initial, function () {
       placeCardAtCoverageEnd(card, initial, chSrc);
@@ -5313,11 +5322,13 @@ function goChapter(i, skipScrollReset) {
   }
   sumBtn.onclick = function () { openChapterCard('sum'); };
   funBtn.onclick = function () { openChapterCard('fun'); };
+  aiChBtn.onclick = function () { openChapterCard('ai'); };
   // The map view has no reader furniture of its own, so a chapter-level task
   // started there re-enters through this handle rather than duplicating the
   // numbering and placement rules that make a chapter card land correctly.
   sumBar.__openChapterCard = openChapterCard;
   sumBar.appendChild(sumBtn);
+  sumBar.appendChild(aiChBtn);
   sumBar.appendChild(funBtn);
   var digestBtn = document.createElement('button');
   digestBtn.textContent = '▦ Digest ch.';
@@ -5674,6 +5685,7 @@ function goChapter(i, skipScrollReset) {
 
   sumBtn.style.display = substantialCount >= 2 ? '' : 'none';
   funBtn.style.display = substantialCount >= 2 ? '' : 'none';
+  aiChBtn.style.display = substantialCount >= 2 ? '' : 'none';
 
   applyHighlights(inner, i);
   applyParaHighlights(inner, i);
@@ -7159,9 +7171,9 @@ function spanBadge(fromNum, toNum, count) {
 function showAiSpanMenu(x, y, startWrap, task, cls, label, verb) {
   var m = document.getElementById('para-ctx-menu');
   m.innerHTML = '';
-  [2, 3, 4, 5, 10].forEach(function (n) {
+  [2, 3, 4, 5, 10, Infinity].forEach(function (n) {
     var b = document.createElement('button');
-    b.textContent = verb + ' — ' + n + ' cards';
+    b.textContent = verb + (n === Infinity ? ' — to chapter end' : ' — ' + n + ' cards');
     b.onclick = function (e) {
       e.stopPropagation(); hideParaCtxMenu();
       aiSpanFromWrap(startWrap, n, task, cls, label);
@@ -7169,7 +7181,7 @@ function showAiSpanMenu(x, y, startWrap, task, cls, label, verb) {
     m.appendChild(b);
   });
   m.style.display = 'flex';
-  var w = 190, h = 215;
+  var w = 190, h = 250;
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
   m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
 }
@@ -7272,14 +7284,14 @@ function showShoCountMenu(x, y, offset, task) {
   var m = document.getElementById('para-ctx-menu');
   m.innerHTML = '';
   var from = offset ? 'from the next card' : 'from this card';
-  [1, 2, 3, 4].forEach(function (n) {
+  [1, 2, 3, 4, Infinity].forEach(function (n) {
     var b = document.createElement('button');
-    b.textContent = tLabel + n + (n === 1 ? ' card ' : ' cards ') + from;
+    b.textContent = tLabel + (n === Infinity ? 'to chapter end ' : n + (n === 1 ? ' card ' : ' cards ')) + from;
     b.onclick = function (e) { e.stopPropagation(); hideParaCtxMenu(); shoSpanAndSpeak(n, offset, task); };
     m.appendChild(b);
   });
   m.style.display = 'flex';
-  var w = 230, h = 180;
+  var w = 230, h = 215;
   m.style.left = Math.max(6, Math.min(x, window.innerWidth - w)) + 'px';
   m.style.top = Math.max(6, Math.min(y, window.innerHeight - h)) + 'px';
 }
