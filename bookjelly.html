@@ -8419,6 +8419,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   // Run an action and remember it for ".".
   function act(fn) { lastAct = fn; fn(); }
+  var lastG = 0;
 
   // Caught on window in the capture phase and stopped there, so keyboard
   // extensions (Vimium, Surfingkeys) do not also act on them; other keys
@@ -8439,6 +8440,15 @@ document.addEventListener('DOMContentLoaded', function () {
       take(); menu.children[key - 1].click(); return;
     }
     if (e.shiftKey && 'seoat'.indexOf(key) !== -1) { take(); act(function () { shiftKey(key); }); return; }
+    // G: bottom of the scroll; gg (two presses within 600ms): top.
+    var cc = document.getElementById('chapter-content');
+    if (key === 'g' && cc) {
+      take();
+      if (e.shiftKey) cc.scrollTop = cc.scrollHeight;
+      else if (Date.now() - lastG < 600) { cc.scrollTop = 0; lastG = 0; }
+      else lastG = Date.now();
+      return;
+    }
     if (e.shiftKey && key !== '+') return;
     if (key === 'f') { take(); startHints(clickItems()); }
     else if (key === '.') { take(); if (lastAct) lastAct(); }
