@@ -8419,7 +8419,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   // Run an action and remember it for ".".
   function act(fn) { lastAct = fn; fn(); }
-  var lastG = 0;
+  var lastG = 0, numBuf = null;
 
   // Caught on window in the capture phase and stopped there, so keyboard
   // extensions (Vimium, Surfingkeys) do not also act on them; other keys
@@ -8434,6 +8434,20 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     if (isTyping(e)) return;
+    // :N Enter — go to card #N (Esc or any other key cancels).
+    if (numBuf !== null && !e.ctrlKey && !e.metaKey) {
+      if (/^[0-9]$/.test(key)) { take(); numBuf += key; return; }
+      if (key === 'enter') {
+        take();
+        var w = numBuf ? wrapByParaNum(parseInt(numBuf, 10)) : null;
+        numBuf = null;
+        if (w) goToWrap(w, true);
+        return;
+      }
+      numBuf = null;
+      if (key === 'escape') { take(); return; }
+    }
+    if (key === ':' && !e.ctrlKey && !e.metaKey) { take(); numBuf = ''; return; }
     if (e.ctrlKey || e.metaKey || key.length !== 1) return;
     var menu = document.getElementById('para-ctx-menu');
     if (menu && menu.style.display === 'flex' && /^[1-9]$/.test(key) && menu.children[key - 1]) {
