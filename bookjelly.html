@@ -742,6 +742,15 @@ body.nav-left .card-head .card-tabs { order: 1; }
    be carried onto a second line and end up under the fold button. */
 .card-head .card-tabs { margin-right: 2px; }
 body.nav-left .card-head .card-wc { order: 0; }
+/* Summarized cards fold into one block above the summary. A hidden card that
+   holds a summary stays on screen, showing only that summary. */
+.para-wrap.span-hidden:not(.span-host) { display: none; }
+.para-wrap.span-host > :not(.card-span) { display: none; }
+.span-block {
+  cursor: pointer; padding: 10px 14px; margin: 8px 0; border: 1px dashed var(--accent-dim);
+  border-radius: 8px; color: var(--accent); font-size: 14px; user-select: none;
+}
+.span-block:hover { background: var(--accent-dim); }
 /* Range label on a multi-paragraph s+t card — says which paragraphs it covers,
    so it is never read as a summary of the one paragraph it sits under. */
 .span-badge {
@@ -1784,7 +1793,7 @@ function startParaChainTts(wrap, remaining) {
       currentSpeakingWrap = null;
       ttsIsPaused = false;
       if (remaining <= 0) return;
-      var allWraps = Array.from(document.querySelectorAll('.para-wrap.prose[data-ci="' + ci + '"]'));
+      var allWraps = Array.from(document.querySelectorAll('.para-wrap.prose[data-ci="' + ci + '"]:not(.span-hidden)'));
       var idx = allWraps.indexOf(wrap);
       if (idx >= 0 && idx + 1 < allWraps.length) {
         // Keep the nav anchored to what is actually being read, so ↑/↓ resume
@@ -2490,6 +2499,50 @@ function focusAiSource(src, opts) {
 function wrapByParaNum(n) {
   return document.querySelector('#content-inner .para-wrap.prose[data-pnum="' + n + '"]');
 }
+
+// ── Collapsed runs ──
+// Summarizing several cards folds them into one block ("#13–19") above the
+// summary. hiddenPn holds the hidden card numbers. Opening one card (a link in
+// the summary) splits the block: #13–15, #16, #17–19. A click on a block opens
+// its whole run; a summary's ⇤ button hides its run again.
+var hiddenPn = new Set();
+function renderCollapsed() {
+  document.querySelectorAll('#content-inner .span-block').forEach(function (b) { b.remove(); });
+  var block = null;
+  proseWraps().forEach(function (w) {
+    var n = parseInt(w.dataset.pnum, 10), hid = hiddenPn.has(n);
+    w.classList.toggle('span-hidden', hid);
+    w.classList.toggle('span-host', hid && !!w.querySelector(':scope > .card-span'));
+    if (!hid) { block = null; return; }
+    if (!block) {
+      block = document.createElement('div');
+      block.className = 'span-block';
+      block.setAttribute('role', 'button');
+      block.dataset.from = n;
+      w.before(block);
+      block.onclick = function () {
+        for (var k = +block.dataset.from; k <= +block.dataset.to; k++) hiddenPn.delete(k);
+        renderCollapsed();
+      };
+    }
+    block.dataset.to = n;
+    var from = +block.dataset.from;
+    block.textContent = '▸ #' + from + (n > from ? '–' + n + ' · ' + (n - from + 1) + ' cards' : '');
+  });
+}
+function collapseRange(from, to) {
+  for (var n = from; n <= to; n++) hiddenPn.add(n);
+  renderCollapsed();
+}
+// Open one card if it is hidden, e.g. before jumping to it.
+function revealWrap(w) {
+  if (!w || !hiddenPn.delete(parseInt(w.dataset.pnum, 10))) return;
+  renderCollapsed();
+}
+// Cards that ▲/▼ and the TTS chain move through (not hidden ones).
+function navWraps() {
+  return proseWraps().filter(function (w) { return !w.classList.contains('span-hidden'); });
+}
 // Build the numbered source text handed to the LLM so it can cite paragraphs.
 function numberedText(wraps) {
   var out = [];
@@ -2508,6 +2561,7 @@ var CITE_RULE = '\n\nThe source text is split into numbered paragraphs marked [#
 function jumpToParaNum(n) {
   var target = wrapByParaNum(n);
   if (!target) return;
+  revealWrap(target);
   recordFocusJump(target);
   var cc = document.getElementById('chapter-content');
   var fromTop = cc ? cc.scrollTop : 0;
@@ -5274,6 +5328,7 @@ function goChapter(i, skipScrollReset) {
 
   var inner = document.getElementById('content-inner');
   inner.innerHTML = '';
+  hiddenPn.clear();
 
   var hEl = document.createElement('h2');
   hEl.className = 'ch-heading'; hEl.textContent = ch.title;
@@ -6999,11 +7054,15 @@ function setTtsSpan(n) {
 function ttsSpanLabel(n) { return n === Infinity ? '→end' : String(n); }
 
 function paraNavGo(dir) {
-  var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
-  var arr = Array.prototype.slice.call(wraps);
+  var arr = navWraps();
   if (!arr.length) return;
   var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
-  if (idx === -1) {
+  if (idx === -1 && lastActiveWrap && lastActiveWrap.isConnected) {
+    // The focused card is hidden in a block: step from where it sits.
+    var after = arr.findIndex(function (w) { return lastActiveWrap.compareDocumentPosition(w) & 4; });
+    if (after === -1) after = arr.length;
+    idx = dir > 0 ? after - 1 : after;
+  } else if (idx === -1) {
     var vis = getVisibleWrap(arr);
     idx = vis ? arr.indexOf(vis) : -1;
   }
@@ -7016,6 +7075,7 @@ function paraNavGo(dir) {
 // Pass silent=true to always just jump/highlight, regardless of paraNavMode
 // (used by the top/bottom jump buttons, which should never start TTS).
 function goToWrap(target, silent) {
+  revealWrap(target);
   recordFocusJump(target);
   if (!silent && (cfg.paraNavMode || 'focus') === 'tts') {
     paraFocusDetached = false;
@@ -7045,9 +7105,8 @@ function goToWrap(target, silent) {
 // pressed, so it is visible from the button itself.
 function shoFocusedAndSpeak(offset, task) {
   task = task || 'sho';
-  var wraps = document.querySelectorAll('#content-inner .para-wrap.prose');
-  if (!wraps.length) return;
-  var arr = Array.prototype.slice.call(wraps);
+  var arr = navWraps();
+  if (!arr.length) return;
   var wrap = lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
   if (wrap && offset) {
     var at = arr.indexOf(wrap);
@@ -7129,6 +7188,7 @@ function aiSpanFromWrap(startWrap, n, task, cls, label) {
   card.dataset.span = key;
   card.insertBefore(spanBadge(fromNum, toNum, picked.length), card.firstChild);
   appendCardToWrap(card, lastWrap);
+  if (task === 'sum') collapseRange(+fromNum, +toNum);
 
   var src = spanOpts.getText();
   if (task) card.__runOrShow(task, function () { placeCardAtCoverageEnd(card, task, src); });
@@ -7152,6 +7212,7 @@ function spanBadge(fromNum, toNum, count) {
     e.stopPropagation();
     var target = wrapByParaNum(fromNum);
     if (!target) return;
+    revealWrap(target);
     // Record the spot being left so the go-to panel's "back" returns HERE, to
     // the card carrying the output. Pushed directly rather than through
     // recordFocusJump, whose "ignore a hop of one" rule (there to keep ▲/▼
@@ -7163,6 +7224,12 @@ function spanBadge(fromNum, toNum, count) {
     setParaFocus(target, chIdx, parseInt(target.dataset.bidx, 10));
   };
   badge.appendChild(back);
+  var fold = document.createElement('button');
+  fold.className = 'span-back';
+  fold.textContent = '⇤ collapse';
+  fold.title = 'Fold cards #' + fromNum + '–#' + toNum + ' back into one block';
+  fold.onclick = function (e) { e.stopPropagation(); collapseRange(+fromNum, +toNum); };
+  badge.appendChild(fold);
   return badge;
 }
 
@@ -7264,6 +7331,7 @@ function shoSpanAndSpeak(n, offset, task) {
     card.dataset.span = key;
     card.insertBefore(spanBadge(fromNum, toNum, picked.length), card.firstChild);
     appendCardToWrap(card, lastWrap);
+    collapseRange(+fromNum, +toNum);
   }
   // The generated card is appended inside the LAST input card, so the bottom of
   // that wrap is the bottom of the summary. Land it on the bottom of the screen
@@ -8217,7 +8285,7 @@ document.addEventListener('DOMContentLoaded', function () {
   // The card keys act on: the one last focused, else the one at the top.
   function curWrap() {
     var arr = proseWraps();
-    return lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(arr);
+    return lastActiveWrap && arr.indexOf(lastActiveWrap) !== -1 ? lastActiveWrap : getVisibleWrap(navWraps());
   }
   // The child card picked with l, if it still belongs to the current card.
   function curChild() {
@@ -8232,6 +8300,9 @@ document.addEventListener('DOMContentLoaded', function () {
   function cardKey(key) {
     var w = curWrap(), c = curChild();
     if (!w) return;
+    // A card hidden in a block is never read or acted on; only its summary is.
+    if (w.classList.contains('span-hidden') && !c && key !== 'l') return;
+    if (w.classList.contains('span-hidden') && c && 'seao'.indexOf(key) !== -1) return;
     if (key === 'p') {
       if (c) c.querySelector('.card-body').click(); else tapTtsCard(w);
     } else if (key === 'h') {
