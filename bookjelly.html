@@ -8419,7 +8419,26 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   // Run an action and remember it for ".".
   function act(fn) { lastAct = fn; fn(); }
-  var lastG = 0, numBuf = null;
+  var lastG = 0, numBuf = null, markMode = null;
+  function useMark(mode, k) {
+    var d = getBookData(), glob = k !== k.toLowerCase();
+    d.marks = d.marks || { local: {}, global: {} };
+    if (mode === 'set') {
+      var w = curWrap();
+      if (!w) return;
+      if (glob) d.marks.global[k] = { ci: chIdx, bidx: w.dataset.bidx };
+      else (d.marks.local[chIdx] = d.marks.local[chIdx] || {})[k] = w.dataset.bidx;
+      saveBookData(d);
+      return;
+    }
+    var m = glob ? d.marks.global[k] : { ci: chIdx, bidx: (d.marks.local[chIdx] || {})[k] };
+    if (!m || m.bidx == null) return;
+    function go() {
+      var tw = document.querySelector('#content-inner .para-wrap[data-bidx="' + m.bidx + '"]');
+      if (tw) goToWrap(tw, true);
+    }
+    if (m.ci !== chIdx) { goChapter(m.ci, true); setTimeout(go, 80); } else go();
+  }
 
   // Caught on window in the capture phase and stopped there, so keyboard
   // extensions (Vimium, Surfingkeys) do not also act on them; other keys
@@ -8434,6 +8453,17 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     if (isTyping(e)) return;
+    // m{a-z}: mark this card within the chapter; m{A-Z}: mark across chapters.
+    // '{x} or `{x}: jump to it.
+    if (markMode && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      var mode = markMode; markMode = null;
+      if (/^[a-z]$/i.test(e.key)) { take(); useMark(mode, e.key); return; }
+      if (e.key === 'Escape') { take(); return; }
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'm' && book) { take(); markMode = 'set'; return; }
+      if ((e.key === "'" || e.key === '`') && book) { take(); markMode = 'jump'; return; }
+    }
     // :N Enter — go to card #N (Esc or any other key cancels).
     if (numBuf !== null && !e.ctrlKey && !e.metaKey) {
       if (/^[0-9]$/.test(key)) { take(); numBuf += key; return; }
