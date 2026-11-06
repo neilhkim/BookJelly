@@ -3060,7 +3060,7 @@ function buildCard(opts) {
     var inp = document.createElement('input');
     inp.placeholder = 'Ask about this passage…';
     var go = document.createElement('button'); go.textContent = 'ask';
-    function submit() { var q = inp.value.trim(); if (q) ask(q); }
+    function submit() { var q = inp.value.trim(); if (q) { inp.value = ''; ask(q); } }
     go.onclick = function (e) { e.stopPropagation(); submit(); };
     inp.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter') submit(); };
     inp.onclick = function (e) { e.stopPropagation(); };
