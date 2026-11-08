@@ -198,6 +198,15 @@ select, input[type=text], input[type=password] {
 #search-bar span { color: var(--dim); margin-right: 4px; }
 #search-bar input { width: calc(100% - 30px); font-size: 14px; background: none; border: 0; color: var(--text); outline: none; }
 #search-bar.nomatch { border-top-color: #e5484d; }
+#keys-help { position: fixed; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.45); padding: 16px; }
+#keys-help > div { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; max-width: 640px; width: 100%; max-height: 85vh; overflow-y: auto; columns: 2 260px; column-gap: 24px; font-size: 13px; }
+#keys-help h3 { margin: 10px 0 4px; font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; break-after: avoid; }
+#keys-help section:first-of-type h3 { margin-top: 0; }
+#keys-help section { break-inside: avoid; }
+#keys-help input { display: none; width: 100%; margin-bottom: 8px; padding: 4px 8px; font-size: 13px; column-span: all; }
+#keys-help p { margin: 2px 0; display: flex; gap: 10px; break-inside: avoid; }
+#keys-help kbd { flex: 0 0 72px; color: var(--text); font-family: ui-monospace, monospace; }
+#keys-help span { color: var(--dim); }
 #recent-wrap { position: relative; flex: 0 0 auto; }
 #recent-btn { white-space: nowrap; font-size: 13px; padding: 5px 11px; }
 #recent-list {
@@ -8434,7 +8443,7 @@ document.addEventListener('DOMContentLoaded', function () {
   document.body.appendChild(searchBar);
   var searchIn = searchBar.querySelector('input'), searchSym = searchBar.querySelector('span');
   function openSearch(dir) {
-    searchDir = dir; searchSym.textContent = dir > 0 ? '/' : '?';
+    searchDir = dir; searchSym.textContent = '/';
     searchBar.classList.remove('nomatch');
     searchBar.style.display = 'block';
     searchIn.value = ''; searchIn.focus();
@@ -8502,6 +8511,80 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   function searchStep(dir) { if (searchQ) searchFind(dir, false); }
 
+  // ── ? : keyboard shortcut help ──
+  var KEYS_HELP = [
+    ['Move', [
+      ['j / k', 'Next / previous card'],
+      ['↑ / ↓', 'Next / previous card (TTS mode) or scroll'],
+      ['gg / G', 'Top / bottom of chapter'],
+      [':N Enter', 'Go to card N'],
+      ['Alt+PgUp/PgDn', 'Previous / next chapter'],
+      ['q', 'Toggle focus / TTS mode']
+    ]],
+    ['Search', [
+      ['/', 'Search this chapter'],
+      ['n / N', 'Next / previous match']
+    ]],
+    ['Marks', [
+      ['m a–z', 'Mark card (this chapter)'],
+      ['m A–Z', 'Mark card (whole book)'],
+      ["' x  ` x", 'Jump to mark x']
+    ]],
+    ['Card', [
+      ['p', 'Read aloud'],
+      ['s / e / a / o', 'Summary / hard words / ask AI / other'],
+      ['S / E / O', 'Span menu for summary / hard words / other'],
+      ['T', 'Summary + TTS count menu'],
+      ['A', 'Ask AI about the chapter'],
+      ['l / h', 'Select next child card / back to card'],
+      ['c', 'Collapse / open block']
+    ]],
+    ['Other', [
+      ['f', 'Click hints'],
+      ['.', 'Repeat last action'],
+      ['+ / -', 'Bigger / smaller text'],
+      ['Space', 'Stop reading aloud'],
+      ['Esc', 'Close panel / stop all speech'],
+      ['?', 'This help (/ filters it)']
+    ]]
+  ];
+  var keysHelp = document.createElement('div');
+  keysHelp.id = 'keys-help';
+  keysHelp.innerHTML = '<div><input type="text" placeholder="/ filter" autocomplete="off" spellcheck="false">'
+    + KEYS_HELP.map(function (g) {
+      return '<section><h3>' + g[0] + '</h3>' + g[1].map(function (r) {
+        return '<p><kbd>' + r[0] + '</kbd><span>' + r[1] + '</span></p>';
+      }).join('') + '</section>';
+    }).join('') + '</div>';
+  document.body.appendChild(keysHelp);
+  var keysHelpIn = keysHelp.querySelector('input');
+  // Show only rows whose key or text contains the filter (ignoring case);
+  // a group with no rows left is hidden too.
+  function filterKeysHelp() {
+    var q = keysHelpIn.value.toLowerCase();
+    keysHelp.querySelectorAll('section').forEach(function (s) {
+      var any = false;
+      s.querySelectorAll('p').forEach(function (p) {
+        var ok = !q || p.textContent.toLowerCase().indexOf(q) !== -1;
+        p.hidden = !ok; any = any || ok;
+      });
+      s.hidden = !any;
+    });
+  }
+  function openKeysHelp() {
+    keysHelpIn.value = ''; filterKeysHelp();
+    keysHelpIn.style.display = 'none';
+    keysHelp.style.display = 'flex';
+  }
+  function closeKeysHelp() { keysHelpIn.blur(); keysHelp.style.display = 'none'; }
+  keysHelpIn.addEventListener('input', filterKeysHelp);
+  keysHelpIn.addEventListener('keydown', function (e) {
+    // Enter keeps the filter and leaves the box; Esc closes the popup.
+    if (e.key === 'Enter') { e.preventDefault(); keysHelpIn.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeKeysHelp(); }
+  });
+  keysHelp.addEventListener('click', function (e) { if (e.target === keysHelp) closeKeysHelp(); });
+
   function useMark(mode, k) {
     var d = getBookData(), glob = k !== k.toLowerCase();
     d.marks = d.marks || { local: {}, global: {} };
@@ -8534,10 +8617,19 @@ document.addEventListener('DOMContentLoaded', function () {
       hintKey(key);
       return;
     }
+    // Help popup: / filters it, any other key closes it.
+    if (keysHelp.style.display === 'flex') {
+      if (e.target === keysHelpIn || /^(shift|alt|control|meta)$/.test(key)) return;
+      take();
+      if (e.key === '/') { keysHelpIn.style.display = 'block'; keysHelpIn.focus(); keysHelpIn.select(); }
+      else closeKeysHelp();
+      return;
+    }
     if (isTyping(e)) return;
-    // / ? open the search bar (forward, backward); n repeats, N repeats reversed.
+    if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { take(); openKeysHelp(); return; }
+    // / opens the search bar; n repeats, N repeats reversed.
     if (!e.ctrlKey && !e.metaKey && !e.altKey && book) {
-      if (e.key === '/' || e.key === '?') { take(); openSearch(e.key === '/' ? 1 : -1); return; }
+      if (e.key === '/') { take(); openSearch(1); return; }
       if (e.key === 'n' || e.key === 'N') { take(); searchStep(e.key === 'n' ? searchDir : -searchDir); return; }
     }
     // m{a-z}: mark this card within the chapter; m{A-Z}: mark across chapters.
