@@ -5558,7 +5558,7 @@ function goChapter(i, skipScrollReset) {
   var chCard = null; // the chapter card the novel button keeps adding to
   function openChapterCard(initial) {
     // The novel button stays live: a second press adds to the list.
-    if (initial !== 'ai') sumBtn.disabled = true;
+    if (initial && initial !== 'ai') sumBtn.disabled = true;
     var chOpts = {
       getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
@@ -5573,6 +5573,8 @@ function goChapter(i, skipScrollReset) {
     var allWraps = proseWraps();
     if (allWraps.length) allWraps[0].parentNode.insertBefore(card, allWraps[0]);
     else sumBar.after(card);
+    // '*': the card with every task (and the reader's own prompts), none run.
+    if (!initial) { scrollElToTop(card, true); return; }
     if (initial === 'ai') {
       var inp = card.querySelector('.card-ask input');
       if (inp) inp.focus({ preventScroll: true });
@@ -5592,6 +5594,17 @@ function goChapter(i, skipScrollReset) {
     novBtn.textContent = '✧ more novel';
   };
   aiChBtn.onclick = function () { openChapterCard('ai'); };
+  // * opens the chapter card with all its task buttons, so any task — a saved
+  // prompt included — runs on the whole chapter in one more click. If the
+  // chapter card is already open, it just goes there.
+  var allChBtn = document.createElement('button');
+  allChBtn.id = 'ch-all-btn';
+  allChBtn.textContent = '*';
+  allChBtn.title = 'All tasks for this chapter, your saved prompts included';
+  allChBtn.onclick = function () {
+    if (chCard && chCard.isConnected) scrollElToTop(chCard, true);
+    else openChapterCard(null);
+  };
   // The map view has no reader furniture of its own, so a chapter-level task
   // started there re-enters through this handle rather than duplicating the
   // numbering and placement rules that make a chapter card land correctly.
@@ -5599,6 +5612,7 @@ function goChapter(i, skipScrollReset) {
   sumBar.appendChild(sumBtn);
   sumBar.appendChild(aiChBtn);
   sumBar.appendChild(novBtn);
+  sumBar.appendChild(allChBtn);
   var digestBtn = document.createElement('button');
   digestBtn.textContent = '▦ Digest ch.';
   digestBtn.title = 'Open this chapter in the Digest view';
@@ -5961,6 +5975,7 @@ function goChapter(i, skipScrollReset) {
   sumBtn.style.display = chHasText ? '' : 'none';
   novBtn.style.display = chHasText ? '' : 'none';
   aiChBtn.style.display = chHasText ? '' : 'none';
+  allChBtn.style.display = chHasText ? '' : 'none';
 
   applyHighlights(inner, i);
   applyParaHighlights(inner, i);
@@ -8372,7 +8387,7 @@ document.addEventListener('DOMContentLoaded', function () {
     'para-goto-btn': 'gv', 'tts-stop-btn': 'gc', 'para-mode-btn': 'gx',
     'font-dec-btn': 'gz', 'font-inc-btn': 'gr',
     'para-sho-cur-btn': 'ta', 'para-sho-btn': 'ts', 'para-sum-cur-btn': 'td', 'para-sum-btn': 'tf',
-    'ch-sum-btn': 'tv', 'ch-ai-btn': 'tc', 'ch-nov-btn': 'tx',
+    'ch-sum-btn': 'tv', 'ch-ai-btn': 'tc', 'ch-nov-btn': 'tx', 'ch-all-btn': 'tz',
     'view-read-btn': 'ba', 'view-map-btn': 'bs', 'view-digest-btn': 'bd',
     'tab-toc': 'bf', 'tab-favs': 'bv', 'theme-btn': 'bc', 'cfg-btn': 'bx', 'open-btn': 'bz', 'menu-btn': 'br',
   };
@@ -8717,7 +8732,7 @@ document.addEventListener('DOMContentLoaded', function () {
     ['Other', [
       ['f', 'Click hints (a s d f labels)'],
       ['f g…', 'Hints: chapter / card nav buttons'],
-      ['f t…', 'Hints: summary / AI / TTS buttons'],
+      ['f t…', 'Hints: summary / AI / TTS buttons (f tz: chapter *)'],
       ['f b…', 'Hints: views, theme, settings'],
       ['a s d f…', 'Pick an item in an open menu'],
       ['.', 'Repeat last action'],
