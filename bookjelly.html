@@ -5268,9 +5268,12 @@ function bindCardNum(numEl, wrap, ci, bidx) {
 }
 
 // ── Paragraph context menu (shared popup, used by the TTS-count menu) ────────
-// Prefix menu entries with 1., 2., … so the digit keys can pick them.
+// Prefix menu entries with a key (a s d f, then v c x z r) so it picks them.
+var MENU_KEYS = 'asdfvcxzr';
 function numberMenuItems(m) {
-  Array.prototype.forEach.call(m.children, function (b, i) { b.textContent = (i + 1) + '. ' + b.textContent; });
+  Array.prototype.forEach.call(m.children, function (b, i) {
+    if (i < MENU_KEYS.length) b.textContent = MENU_KEYS[i] + '. ' + b.textContent;
+  });
 }
 function hideParaCtxMenu() {
   var m = document.getElementById('para-ctx-menu');
@@ -8181,26 +8184,27 @@ document.addEventListener('DOMContentLoaded', function () {
   // f labels everything clickable on screen (card text reads the card aloud).
   // Type a label to act, e.g. "f" then "sd". Backspace undoes a letter, Shift
   // brings hidden labels in a stack of overlapping ones to the front.
-  // Fixed buttons keep the same label: z / x = prev / next chapter, v + key
-  // for the rest (FIXED_HINTS). Other labels use only POOL, so none clash.
+  // Labels stay on the home row as long as they can: a s d f first, then
+  // v c x z, then r e w q (TIERS). Fixed buttons keep the same two-key label
+  // behind g (reading), t (AI / TTS) or b (app) (FIXED_HINTS); those three
+  // never start any other label, so none clash.
   // Card keys (no f needed), on the selected card or the one on screen:
   //   p play/pause   s smrz   e esl   a ai   o other
   //   h / l go up / down a level (card -> its summary card)   j / k next / prev
   //   c  fold the selected summary's cards into a block, or open a hidden card's block
-  //   Shift+S / E / O  menu of how many cards to run over (digits 1-6 pick), Shift+T same for su+t
+  //   Shift+S / E / O  menu of how many cards to run over (MENU_KEYS pick), Shift+T same for su+t
   //   Shift+A  ask AI about the chapter
   //   + / - font size   . repeat the last action
-  var POOL = 'asdfgqwertcb';
-  var ALL_KEYS = POOL + 'zxv1234567';
+  var TIERS = ['asdf', 'asdfvcxz', 'asdfvcxzrewq'];
+  var ALL_KEYS = TIERS[2] + 'gtb';
   var FIXED_HINTS = {
-    'ch-prev-btn': 'z', 'ch-next-btn': 'x',
-    'theme-btn': 'vt', 'cfg-btn': 'vs', 'open-btn': 'vo', 'menu-btn': 'vb',
-    'view-read-btn': 'vr', 'view-map-btn': 'vm', 'view-digest-btn': 'vd',
-    'tab-toc': 'vc', 'tab-favs': 'vf',
-    'para-mode-btn': 'vq', 'para-up-btn': 'vw', 'para-dn-btn': 've',
-    'para-sho-cur-btn': 'v1', 'para-sho-btn': 'v2', 'para-sum-cur-btn': 'v3', 'para-sum-btn': 'v4',
-    'ch-sum-btn': 'v5', 'ch-ai-btn': 'v6', 'ch-fun-btn': 'v7',
-    'para-goto-btn': 'vg', 'tts-stop-btn': 'vx', 'font-inc-btn': 'va', 'font-dec-btn': 'vz',
+    'ch-prev-btn': 'ga', 'ch-next-btn': 'gs', 'para-up-btn': 'gd', 'para-dn-btn': 'gf',
+    'para-goto-btn': 'gv', 'tts-stop-btn': 'gc', 'para-mode-btn': 'gx',
+    'font-dec-btn': 'gz', 'font-inc-btn': 'gr',
+    'para-sho-cur-btn': 'ta', 'para-sho-btn': 'ts', 'para-sum-cur-btn': 'td', 'para-sum-btn': 'tf',
+    'ch-sum-btn': 'tv', 'ch-ai-btn': 'tc', 'ch-fun-btn': 'tx',
+    'view-read-btn': 'ba', 'view-map-btn': 'bs', 'view-digest-btn': 'bd',
+    'tab-toc': 'bf', 'tab-favs': 'bv', 'theme-btn': 'bc', 'cfg-btn': 'bx', 'open-btn': 'bz', 'menu-btn': 'br',
   };
   var CLICK_SEL = 'a[href], button, input, select, textarea, summary, label, [role="button"], '
     + '[role="tab"], [role="link"], [onclick], [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -8208,13 +8212,14 @@ document.addEventListener('DOMContentLoaded', function () {
   var lastAct = null; // what "." repeats
   var selChild = null; // card picked inside the current card with l
 
-  // Prefix-free labels, shortest first: up to 12 one-letter labels; more
-  // targets turn some into two-letter ones ("a", …, "ca", "cs").
+  // Prefix-free labels, shortest first, from the smallest tier whose two-key
+  // labels cover n: up to 16 targets use only a s d f ("s", …, "aa", "as").
   function hintLabels(n) {
+    var pool = TIERS.find(function (t) { return t.length * t.length >= n; }) || TIERS[2];
     var hs = [''], off = 0;
     while (hs.length - off < n || hs.length === 1) {
       var h = hs[off++];
-      for (var c = 0; c < POOL.length; c++) hs.push(h + POOL[c]);
+      for (var c = 0; c < pool.length; c++) hs.push(h + pool[c]);
     }
     return hs.slice(off, off + n);
   }
@@ -8540,7 +8545,11 @@ document.addEventListener('DOMContentLoaded', function () {
       ['c', 'Collapse / open block']
     ]],
     ['Other', [
-      ['f', 'Click hints'],
+      ['f', 'Click hints (a s d f labels)'],
+      ['f g…', 'Hints: chapter / card nav buttons'],
+      ['f t…', 'Hints: summary / AI / TTS buttons'],
+      ['f b…', 'Hints: views, theme, settings'],
+      ['a s d f…', 'Pick an item in an open menu'],
       ['.', 'Repeat last action'],
       ['+ / -', 'Bigger / smaller text'],
       ['Space', 'Stop reading aloud'],
@@ -8659,8 +8668,9 @@ document.addEventListener('DOMContentLoaded', function () {
     if (key === ':' && !e.ctrlKey && !e.metaKey) { take(); numBuf = ''; return; }
     if (e.ctrlKey || e.metaKey || key.length !== 1) return;
     var menu = document.getElementById('para-ctx-menu');
-    if (menu && menu.style.display === 'flex' && /^[1-9]$/.test(key) && menu.children[key - 1]) {
-      take(); menu.children[key - 1].click(); return;
+    var mi = MENU_KEYS.indexOf(key);
+    if (menu && menu.style.display === 'flex' && !e.shiftKey && mi !== -1 && menu.children[mi]) {
+      take(); menu.children[mi].click(); return;
     }
     if (e.shiftKey && 'seoat'.indexOf(key) !== -1) { take(); act(function () { shiftKey(key); }); return; }
     // G: bottom of the scroll; gg (two presses within 600ms): top.
