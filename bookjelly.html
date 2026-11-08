@@ -2292,6 +2292,11 @@ function listCap(w, floor) {
   // can never come out as long as the text it was drawn from.
   return Math.max(1, Math.max(Math.min(floor, Math.round(w * 0.8)), Math.min(Math.round(w * 0.5), 160)));
 }
+// nov — a chapter's 3-5 items get more room than a paragraph's 1-3.
+function novCap(src, o) {
+  var w = srcWordCount(src);
+  return o && o.chapter ? Math.min(Math.max(listCap(w, 60), 120), 260) : listCap(w, 60);
+}
 // quo — one quoted line plus a sentence on why. The quote is lifted verbatim,
 // so this is generous enough for a long sentence and no more.
 function quoCap(w) {
@@ -2429,19 +2434,25 @@ var CARD_TASKS = [
   // ask: not a one-shot task. Its tab holds the reader's own Q&A, asked from a
   // box (with two LLM-suggested questions) instead of a fixed prompt.
   { k: 'ai', label: 'ai', ask: true, noCite: true, title: 'Ask AI about this passage' },
+  // On a whole chapter (o.chapter) it ranks a longer top list, 3-5 items;
+  // pressing it again on the open tab adds the next most novel ones.
   { k: 'nov', label: 'nov', more: true, title: 'Novel',
-    prompt: function (src) {
-      var cap = listCap(srcWordCount(src), 60);
+    prompt: function (src, o) {
+      var cap = novCap(src, o);
+      var count = o && o.chapter
+        ? 'Present the 3 to 5 most novel items, ranked most novel first, as short bullets'
+        : 'Present at most 3 items as short bullets';
+      var ceil = o && o.chapter
+        ? 'Pick only genuinely novel ones: give fewer than 3 if only that many stand out'
+        : 'Pick only the genuinely most novel ones: this is a strict ceiling, not a target, so give 1 or 2 when only that many stand out';
       return 'Identify what in this passage is most likely to be new, surprising, or unfamiliar to an '
         + 'educated general reader — facts, terms, claims, or ideas they probably do not already know. '
-        + 'Present at most 3 items as short bullets, each starting with the term or claim in bold-free '
-        + 'plain text followed by a colon and a brief explanation. Pick only the genuinely most novel '
-        + 'ones: this is a strict ceiling, not a target, so give 1 or 2 when only that many stand out, '
-        + 'and none at all if nothing here would be new to such a reader — say so in one sentence '
-        + 'instead. Skip anything commonly known. Keep the whole answer under ' + cap + ' words. '
-        + 'No preamble.';
+        + count + ', each starting with the term or claim in bold-free plain text followed by a colon '
+        + 'and a brief explanation. ' + ceil + ', and none at all if nothing here would be new to such '
+        + 'a reader — say so in one sentence instead. Skip anything commonly known. Keep the whole '
+        + 'answer under ' + cap + ' words. No preamble.';
     },
-    maxWords: function (src) { return listCap(srcWordCount(src), 60); } },
+    maxWords: novCap },
 ];
 // Button text for a task; labelHtml allows markup like the bold 5 in "el5".
 function setTaskLabel(el, t) {
@@ -2695,7 +2706,7 @@ function generateTask(taskKey, rawSrc, o) {
   if (startPnum == null) { var m0 = src.match(/\[#(\d+)\]/); startPnum = m0 ? parseInt(m0[1], 10) : null; }
   if (o.onSource) o.onSource(src, clip, startPnum);
 
-  var sys = typeof t.prompt === 'function' ? t.prompt(src) : t.prompt;
+  var sys = typeof t.prompt === 'function' ? t.prompt(src, o) : t.prompt;
   if (o.cites && !t.noCite) sys += CITE_RULE;
   // Neighbours are background only; length caps still come from the paragraph.
   var ctx = t.ctx && o.context;
@@ -2742,8 +2753,8 @@ function generateTask(taskKey, rawSrc, o) {
   // model costs at most double rather than looping.
   var srcForRun = src;
   function enforce(out) {
-    var hi = t.maxWords && t.maxWords(srcForRun);
-    var lo = t.minWords && t.minWords(srcForRun);
+    var hi = t.maxWords && t.maxWords(srcForRun, o);
+    var lo = t.minWords && t.minWords(srcForRun, o);
     var n = srcWordCount(out);
     var over = hi && n > hi, under = lo && n < lo;
     if (!over && !under) return Promise.resolve(out);
@@ -2978,6 +2989,7 @@ function buildCard(opts) {
     var clipInfo = null, startPnum = null;
     generateTask(k, opts.getText(), {
       cites: opts.cites,
+      chapter: !!opts.chapter,
       fromPnum: fromPnum,
       context: opts.getContext ? opts.getContext() : null,
       // What the tab already holds, so the new pass adds to it instead of
@@ -5426,27 +5438,30 @@ function goChapter(i, skipScrollReset) {
   sumBtn.id = 'ch-sum-btn';
   sumBtn.textContent = '✦ smrz ch.';
   sumBtn.title = 'Summarize this chapter';
-  var funBtn = document.createElement('button');
-  funBtn.id = 'ch-fun-btn';
-  funBtn.textContent = '🎉 Fun!';
-  funBtn.title = 'Retell the chapter in a witty, fun way';
+  var novBtn = document.createElement('button');
+  novBtn.id = 'ch-nov-btn';
+  novBtn.textContent = '✧ novel ch.';
+  novBtn.title = 'The 3–5 most novel things in this chapter — press nov on the card again to add more';
   var aiChBtn = document.createElement('button');
   aiChBtn.id = 'ch-ai-btn';
   aiChBtn.textContent = 'ai';
   aiChBtn.title = 'Ask AI about this chapter';
   // Both buttons open the same kind of full-width card, in the same spot,
   // right after the bar — the only difference is which task it starts on.
+  var chCard = null; // the chapter card the novel button keeps adding to
   function openChapterCard(initial) {
-    if (initial !== 'ai') { sumBtn.disabled = true; funBtn.disabled = true; }
+    // The novel button stays live: a second press adds to the list.
+    if (initial !== 'ai') sumBtn.disabled = true;
     var chOpts = {
       getText: function () { return numberedText(proseWraps()); },
       ci: i, bidx: null, srcLabel: ch.title || ('Chapter ' + (i + 1)),
       buttons: CARD_BUTTONS,
       cites: true,
+      chapter: true,
     };
     if (initial === 'ai') chOpts.initial = 'ai';
     chOpts.onContinue = function (k, from) { return spawnContinuationCard(chOpts, k, from); };
-    var card = buildCard(chOpts);
+    var card = chCard = buildCard(chOpts);
     // Top of the chapter, just above the #1 card.
     var allWraps = proseWraps();
     if (allWraps.length) allWraps[0].parentNode.insertBefore(card, allWraps[0]);
@@ -5459,7 +5474,16 @@ function goChapter(i, skipScrollReset) {
     card.__runOrShow(initial);
   }
   sumBtn.onclick = function () { openChapterCard('sum'); };
-  funBtn.onclick = function () { openChapterCard('fun'); };
+  // First press: the chapter's top 3-5 novel items. Each later press asks for
+  // the next most novel ones and appends them to the same list.
+  novBtn.onclick = function () {
+    var c = chCard && chCard.isConnected ? chCard : null;
+    if (c && c.__hasTask('nov')) c.__runTask('nov', null, null, true);
+    else if (c) c.__runOrShow('nov');
+    else openChapterCard('nov');
+    if (chCard) chCard.scrollIntoView({ block: 'nearest' });
+    novBtn.textContent = '✧ more novel';
+  };
   aiChBtn.onclick = function () { openChapterCard('ai'); };
   // The map view has no reader furniture of its own, so a chapter-level task
   // started there re-enters through this handle rather than duplicating the
@@ -5467,7 +5491,7 @@ function goChapter(i, skipScrollReset) {
   sumBar.__openChapterCard = openChapterCard;
   sumBar.appendChild(sumBtn);
   sumBar.appendChild(aiChBtn);
-  sumBar.appendChild(funBtn);
+  sumBar.appendChild(novBtn);
   var digestBtn = document.createElement('button');
   digestBtn.textContent = '▦ Digest ch.';
   digestBtn.title = 'Open this chapter in the Digest view';
@@ -5822,7 +5846,7 @@ function goChapter(i, skipScrollReset) {
   }
 
   sumBtn.style.display = substantialCount >= 2 ? '' : 'none';
-  funBtn.style.display = substantialCount >= 2 ? '' : 'none';
+  novBtn.style.display = substantialCount >= 2 ? '' : 'none';
   aiChBtn.style.display = substantialCount >= 2 ? '' : 'none';
 
   applyHighlights(inner, i);
@@ -8202,7 +8226,7 @@ document.addEventListener('DOMContentLoaded', function () {
     'para-goto-btn': 'gv', 'tts-stop-btn': 'gc', 'para-mode-btn': 'gx',
     'font-dec-btn': 'gz', 'font-inc-btn': 'gr',
     'para-sho-cur-btn': 'ta', 'para-sho-btn': 'ts', 'para-sum-cur-btn': 'td', 'para-sum-btn': 'tf',
-    'ch-sum-btn': 'tv', 'ch-ai-btn': 'tc', 'ch-fun-btn': 'tx',
+    'ch-sum-btn': 'tv', 'ch-ai-btn': 'tc', 'ch-nov-btn': 'tx',
     'view-read-btn': 'ba', 'view-map-btn': 'bs', 'view-digest-btn': 'bd',
     'tab-toc': 'bf', 'tab-favs': 'bv', 'theme-btn': 'bc', 'cfg-btn': 'bx', 'open-btn': 'bz', 'menu-btn': 'br',
   };
