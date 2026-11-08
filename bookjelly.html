@@ -5637,7 +5637,10 @@ function goChapter(i, skipScrollReset) {
   // sequence the user sees has no gaps where images/tables were skipped.
   var pnum = 0;
   // Paragraphs shorter than this keep TTS + navigation but drop note/summarize.
-  var MIN_WORDS_FOR_TOOLS = parseInt(cfg.minParaWords, 10) || 20;
+  // 0 is a real setting (tools on every card), so only a missing value
+  // falls back to the default.
+  var MIN_WORDS_FOR_TOOLS = parseInt(cfg.minParaWords, 10);
+  if (isNaN(MIN_WORDS_FOR_TOOLS)) MIN_WORDS_FOR_TOOLS = 20;
   var substantialCount = 0;
   if (!blocks.length) {
     var fb = document.createElement('div');
@@ -5952,9 +5955,12 @@ function goChapter(i, skipScrollReset) {
     });
   }
 
-  sumBtn.style.display = substantialCount >= 2 ? '' : 'none';
-  novBtn.style.display = substantialCount >= 2 ? '' : 'none';
-  aiChBtn.style.display = substantialCount >= 2 ? '' : 'none';
+  // Chapter-level tasks read every card together, so they only need some text
+  // in the chapter — a chapter of short cards still gets the full set.
+  var chHasText = pnum > 0;
+  sumBtn.style.display = chHasText ? '' : 'none';
+  novBtn.style.display = chHasText ? '' : 'none';
+  aiChBtn.style.display = chHasText ? '' : 'none';
 
   applyHighlights(inner, i);
   applyParaHighlights(inner, i);
@@ -7820,7 +7826,7 @@ function buildSettings() {
   function sliderRow(label, key, min, max, step, def, unit, onChange) {
     var d = document.createElement('div'); d.className = 'cfg-row';
     var l = document.createElement('label'); l.textContent = label;
-    var s = document.createElement('input'); s.type = 'range'; s.min = min; s.max = max; s.step = step; s.value = cfg[key] || def;
+    var s = document.createElement('input'); s.type = 'range'; s.min = min; s.max = max; s.step = step; s.value = cfg[key] != null && cfg[key] !== '' ? cfg[key] : def;
     var v = document.createElement('span'); v.className = 'val'; v.textContent = s.value + unit;
     s.oninput = function () { cfg[key] = s.value; saveCfg(); v.textContent = s.value + unit; if (onChange) onChange(s.value); };
     d.appendChild(l); d.appendChild(s); d.appendChild(v); panel.appendChild(d);
