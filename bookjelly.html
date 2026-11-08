@@ -2628,6 +2628,18 @@ function focusAiSource(src, opts) {
   setParaFocus(host, ci, bidx);
 }
 
+// Chapter-level output (smrz ch., novel ch., ai, the reader's own prompts on
+// the chapter card) appears above #1: focus #1 and bring the card to the top.
+function focusChapterTop(card, opts) {
+  var host = proseWraps()[0];
+  if (host) {
+    recordFocusJump(host);
+    if (currentSpeakingWrap || ttsIsPaused) paraFocusDetached = true;
+    setParaFocus(host, opts && opts.ci != null ? opts.ci : chIdx, parseInt(host.dataset.bidx, 10));
+  }
+  if (card && card.isConnected) scrollElToTop(card, true);
+}
+
 function wrapByParaNum(n) {
   return document.querySelector('#content-inner .para-wrap.prose[data-pnum="' + n + '"]');
 }
@@ -3041,7 +3053,10 @@ function buildCard(opts) {
         clipInfo = clip; startPnum = start;
         // Move the reader to the end of what this run actually read, before the
         // request goes out — the card lands there and the focus is already on it.
-        focusAiSource(src, opts);
+        // A chapter card sits at the top of the chapter, so the reader goes
+        // there, not to the last paragraph the run read.
+        if (opts.chapter && opts.bidx == null) focusChapterTop(card, opts);
+        else focusAiSource(src, opts);
       },
     })
       .then(function (res) {
@@ -4167,10 +4182,13 @@ function initDigestView() {
 // Fast, fixed-duration scroll — native 'smooth' behavior is sluggish and its
 // duration varies by distance, which feels laggy for repeated nav presses.
 function fastScrollTo(cc, top, ms) {
+  // The latest call wins: an earlier animation still running stops.
+  var tok = cc.__scrollTok = (cc.__scrollTok || 0) + 1;
   var start = cc.scrollTop, delta = top - start;
   if (!delta) return;
   var t0 = performance.now();
   function step(now) {
+    if (cc.__scrollTok !== tok) return;
     var p = Math.min(1, (now - t0) / ms);
     var ease = 1 - Math.pow(1 - p, 2);
     cc.scrollTop = start + delta * ease;
