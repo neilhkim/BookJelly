@@ -3091,10 +3091,14 @@ function buildCard(opts) {
   function loadSuggestions() {
     suggestions = [];
     var prior = tabs.ai && tabs.ai.text;
-    var sys = 'Suggest exactly 2 short, specific questions a curious reader would want to ask about '
-      + 'this passage — ones whose answers deepen understanding (why, how, what it implies), not ones '
-      + 'the passage plainly answers word for word. One question per line, under 15 words each, no '
-      + 'numbering, no preamble.' + askContext()
+    // Written in ASD-STE100 Simplified Technical English, so a reader whose
+    // English is a second language can read a suggestion at a glance.
+    var sys = 'Suggest exactly 2 questions a curious reader would want to ask about this passage — ones '
+      + 'whose answers help understanding (why, how, what it means), not ones the passage answers word '
+      + 'for word. Write each question in ASD-STE100 Simplified Technical English: simple common words, '
+      + 'one meaning per word, active voice, simple verb tenses, no idioms, no phrasal verbs, no '
+      + 'clauses inside clauses. Each question is at most 10 words. Use a term from the passage only '
+      + 'when the question needs it. One question per line, no numbering, no preamble.' + askContext()
       + (prior ? '\n\nThe reader has already asked these, so suggest different ones:\n' + prior : '');
     llmComplete(sys, askSource()).then(function (out) {
       suggestions = out.split('\n').map(function (l) { return l.replace(/^[\s\-*•\d.)]+/, '').trim(); })
