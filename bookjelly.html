@@ -198,6 +198,15 @@ select, input[type=text], input[type=password] {
 #search-bar span { color: var(--dim); margin-right: 4px; }
 #search-bar input { width: calc(100% - 30px); font-size: 14px; background: none; border: 0; color: var(--text); outline: none; }
 #search-bar.nomatch { border-top-color: #e5484d; }
+.card-actions .card-custom { font-style: italic; }
+.card-actions .card-add-prompt { font-weight: 600; }
+.prompt-form { margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.prompt-form textarea, .my-prompts textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; resize: vertical; }
+.prompt-form > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.prompt-form input { flex: 1; min-width: 120px; }
+.my-prompts .mp-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 10px; }
+.my-prompts .mp-row input { flex: 1; }
+.my-prompts .mp-empty { color: var(--dim); font-size: 13px; margin: 4px 0; }
 #keys-help { position: fixed; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.45); padding: 16px; }
 #keys-help > div { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; max-width: 640px; width: 100%; max-height: 85vh; overflow-y: auto; columns: 2 260px; column-gap: 24px; font-size: 13px; }
 #keys-help h3 { margin: 10px 0 4px; font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; break-after: avoid; }
@@ -2467,7 +2476,40 @@ function paraContext(wrap) {
 }
 function cardTask(k) {
   for (var i = 0; i < CARD_TASKS.length; i++) if (CARD_TASKS[i].k === k) return CARD_TASKS[i];
+  if (k && k.indexOf('u:') === 0) return customTask(k);
   return CARD_TASKS[0];
+}
+
+// ── The reader's own prompts ─────────────────────────────────────────────────
+// Saved in cfg.customPrompts as { id, label, prompt } and offered as extra task
+// buttons on every card, keyed 'u:<id>'. A press runs the reader's instruction
+// on the card's text (with the cards around it as background); pressing it
+// again on its tab regenerates, like the built-in restating tasks.
+function customPrompts() { return cfg.customPrompts || (cfg.customPrompts = []); }
+function customTask(k) {
+  var id = k.slice(2), p = customPrompts().find(function (x) { return x.id === id; });
+  // A deleted prompt keeps its saved results readable under a stub.
+  if (!p) p = { label: '?', prompt: '' };
+  return {
+    k: k, label: p.label, title: p.prompt ? 'My prompt: ' + p.prompt : 'Deleted prompt',
+    custom: true, ctx: true, noCite: true,
+    prompt: function () {
+      return 'Carry out the reader\'s instruction below on the text you are given. Follow it exactly, '
+        + 'in whatever language it asks for. Give only the result: no preamble, no notes about '
+        + 'what you did, no paragraph numbers or citations.\n\nReader\'s instruction:\n' + p.prompt;
+    },
+  };
+}
+function addCustomPrompt(label, prompt) {
+  var p = { id: Date.now().toString(36), label: label, prompt: prompt };
+  customPrompts().push(p);
+  saveCfg();
+  return 'u:' + p.id;
+}
+// Short button text from a prompt when the reader leaves the label empty.
+function customLabelFor(prompt) {
+  var s = prompt.trim().replace(/\s+/g, ' ');
+  return s.length > 8 ? s.slice(0, 7) + '…' : s;
 }
 // Same button set everywhere a card appears — chapter summary, paragraph
 // card, "until/from here" cards — so the only difference is which task
@@ -3120,7 +3162,7 @@ function buildCard(opts) {
   // existing active tab → run again. What "again" means is the task's own
   // choice: the item-pickers and the open-ended takes ADD to what is there,
   // everything else REPLACES it. See the `more`/`another` flags on CARD_TASKS.
-  (opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa']).forEach(function (k) {
+  function addTaskButton(k, before) {
     var t = cardTask(k);
     var b = document.createElement('button');
     setTaskLabel(b, t);
@@ -3141,11 +3183,54 @@ function buildCard(opts) {
     // cards are left alone: they already cover a range, and spanning a span
     // from its own buttons would be ambiguous about where the new run starts.
     if (opts.spanWrap && !t.ask) {
-      bindAiSpanHold(b, opts.spanWrap, k, 'card-' + k, 'cards', t.title);
+      bindAiSpanHold(b, opts.spanWrap, k, 'card-' + k.replace(':', '-'), 'cards', t.custom ? t.label : t.title);
       b.title = t.title + ' — hold to run it over several cards';
     }
-    actionsEl.appendChild(b);
-  });
+    if (t.custom) b.classList.add('card-custom');
+    actionsEl.insertBefore(b, before || null);
+  }
+  var btnKeys = opts.buttons || ['sho', 'lon', 'eli', 'tra', 'bul', 'esl', 'exa'];
+  btnKeys.forEach(function (k) { addTaskButton(k); });
+  // The full task set also carries the reader's own prompts, and + to add one.
+  if (btnKeys === CARD_BUTTONS) {
+    customPrompts().forEach(function (p) { addTaskButton('u:' + p.id); });
+    var addBtn = document.createElement('button');
+    addBtn.className = 'card-add-prompt';
+    addBtn.textContent = '+';
+    addBtn.title = 'Add your own prompt as a button on every card';
+    addBtn.onclick = function (e) { e.stopPropagation(); openPromptForm(); };
+    actionsEl.appendChild(addBtn);
+  }
+  // Inline form under the buttons: an instruction and an optional short label.
+  // Saving adds the button here (and to every card made after) and runs it.
+  function openPromptForm() {
+    var old = card.querySelector('.prompt-form');
+    if (old) { old.remove(); return; }
+    var f = document.createElement('div');
+    f.className = 'prompt-form';
+    f.innerHTML = '<textarea rows="3" placeholder="Your instruction, e.g. 전체 글의 분위기와 용어 용례에 맞게 한글로 번역해서 써 줘"></textarea>'
+      + '<div><input type="text" placeholder="Button label (optional)" maxlength="12">'
+      + '<button class="pf-save">Add &amp; run</button><button class="pf-cancel">Cancel</button></div>';
+    f.addEventListener('click', function (e) { e.stopPropagation(); });
+    actionsEl.after(f);
+    var ta = f.querySelector('textarea'), lb = f.querySelector('input');
+    ta.focus();
+    function save() {
+      var pr = ta.value.trim();
+      if (!pr) { ta.focus(); return; }
+      var k = addCustomPrompt(lb.value.trim() || customLabelFor(pr), pr);
+      f.remove();
+      addTaskButton(k, addBtn);
+      run(k);
+    }
+    f.querySelector('.pf-save').onclick = save;
+    f.querySelector('.pf-cancel').onclick = function () { f.remove(); };
+    f.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.key === 'Escape') f.remove();
+      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save();
+    });
+  }
 
   // Click card text → TTS (toggle). Every card can be read aloud; the accent
   // + italic styling only appears once TTS is actually playing on it.
@@ -7905,6 +7990,38 @@ function buildSettings() {
   row('Notes', sel('showNotes', [['hide', 'Hidden'], ['show', 'Show note button & notes']], 'hide',
     function (v) { document.body.classList.toggle('hide-notes', v !== 'show'); }));
   document.body.classList.toggle('hide-notes', (cfg.showNotes || 'hide') !== 'show');
+  // The reader's own prompts (added with + on any card): rename, reword, delete.
+  // Changes reach cards opened from now on.
+  h('My prompts');
+  (function () {
+    var list = document.createElement('div');
+    list.className = 'my-prompts';
+    panel.appendChild(list);
+    function draw() {
+      list.innerHTML = '';
+      if (!customPrompts().length) {
+        list.innerHTML = '<p class="mp-empty">None yet — press + on any card to add one.</p>';
+        return;
+      }
+      customPrompts().forEach(function (p, idx) {
+        var r = document.createElement('div');
+        r.className = 'mp-row';
+        var lb = document.createElement('input');
+        lb.value = p.label; lb.maxLength = 12; lb.title = 'Button label';
+        lb.oninput = function () { p.label = lb.value.trim() || customLabelFor(p.prompt); saveCfg(); };
+        var ta = document.createElement('textarea');
+        ta.rows = 2; ta.value = p.prompt;
+        ta.oninput = function () { if (ta.value.trim()) { p.prompt = ta.value.trim(); saveCfg(); } };
+        var del = document.createElement('button');
+        del.textContent = '✕'; del.title = 'Delete this prompt (results already made stay readable)';
+        del.onclick = function () { customPrompts().splice(idx, 1); saveCfg(); draw(); };
+        r.appendChild(lb); r.appendChild(del); r.appendChild(ta);
+        list.appendChild(r);
+      });
+    }
+    draw();
+    window._drawMyPrompts = draw; // redrawn on open: + on a card adds to it
+  })();
   h('Navigation');
   // Only one task pair fits comfortably in the rail, so pick which one shows.
   row('Task buttons', sel('paraTask',
@@ -8044,6 +8161,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var p = document.getElementById('settings-panel');
     p.hidden = !p.hidden;
     if (!p.hidden && window._updateCfgViz) window._updateCfgViz();
+    if (!p.hidden && window._drawMyPrompts) window._drawMyPrompts();
   };
 
   document.addEventListener('mousedown', function (e) {
