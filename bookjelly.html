@@ -1023,6 +1023,9 @@ body.task-sum #para-sho-cur-btn, body.task-sum #para-sho-btn { display: none; }
      left-hand buttons always belong at the window edge. */
   body.nav-left #para-nav { left: 14px; }
   #open-big { width: 100%; }
+  /* Pin the recent list to the viewport; anchored to its button it ran off the left edge. */
+  #recent-wrap { position: static; }
+  #recent-list { position: fixed; top: 50px; left: 8px; right: 8px; max-width: none; min-width: 0; }
 }
 
 /* ── Map view ──────────────────────────────────────────────────────────────
