@@ -8827,12 +8827,13 @@ document.addEventListener('DOMContentLoaded', function () {
   // ── ? : keyboard shortcut help ──
   var KEYS_HELP = [
     ['Move', [
-      ['j / k', 'Next / previous card'],
+      ['j / k, Nj / Nk', 'Next / previous card (or N cards)'],
+      ['Ctrl+E / Ctrl+Y', 'Scroll down / up a few lines'],
       ['↑ / ↓', 'Next / previous card (TTS mode) or scroll'],
       ['gg / G (H / L)', 'Top / bottom of chapter'],
       ['M', 'Middle card'],
       [':N Enter, :NG, Ngg, NG', 'Go to card N'],
-      ['Alt+PgUp/PgDn', 'Previous / next chapter'],
+      ['{ / }, Alt+PgUp/PgDn', 'Previous / next chapter'],
       ['q', 'Toggle focus / TTS mode']
     ]],
     ['Search', [
@@ -9002,6 +9003,13 @@ document.addEventListener('DOMContentLoaded', function () {
       else if (key === 'h') cc.scrollTop = 0;
       else if (Date.now() - lastG < 600) { lastG = 0; if (n) goN(); else cc.scrollTop = 0; }
       else lastG = Date.now();
+      return;
+    }
+    // { / }: previous / next chapter.
+    if ((e.key === '{' || e.key === '}') && book) {
+      take();
+      var ci = chIdx + (e.key === '}' ? 1 : -1);
+      if (ci >= 0 && ci < book.chapters.length) goChapter(ci);
       return;
     }
     if (e.shiftKey && key !== '+') return;
