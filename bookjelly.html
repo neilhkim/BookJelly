@@ -757,6 +757,7 @@ body.ai-text-normal .ai-result { font-size: inherit; }
   border-color: transparent; opacity: .45;
 }
 .card-fold:hover { opacity: 1; background: none; }
+.card-new-tab { padding: 4px 8px 5px; }
 /* The fold button sits opposite the floating para-nav, so it never ends up
    under the arrows. DOM order puts it left (nav on the right, the default);
    when the nav moves left, order flips it to the right. */
@@ -2478,6 +2479,8 @@ function paraContext(wrap) {
   return { before: txt(ws[i - 1]), after: txt(ws[i + 1]) };
 }
 function cardTask(k) {
+  // 'sho~2' is a second tab of the same task, opened from the card's + tab.
+  if (k && k.indexOf('~') !== -1) k = k.split('~')[0];
   for (var i = 0; i < CARD_TASKS.length; i++) if (CARD_TASKS[i].k === k) return CARD_TASKS[i];
   if (k && k.indexOf('u:') === 0) return customTask(k);
   return CARD_TASKS[0];
@@ -2728,8 +2731,8 @@ function jumpToParaNum(n) {
     if (cc) cc.scrollTo({ top: fromTop, behavior: 'smooth' });
     back.remove();
   };
+  // Stays until clicked or replaced by the next jump.
   document.body.appendChild(back);
-  setTimeout(function () { if (back.parentNode) back.remove(); }, 6000);
 }
 
 // Prompt assembly, source clipping and the length-enforcement retry: everything
@@ -2889,6 +2892,23 @@ function buildCard(opts) {
   card.appendChild(head); card.appendChild(clipEl); card.appendChild(bodyEl); card.appendChild(askEl);
   card.appendChild(refsEl); card.appendChild(actionsEl);
 
+  // + at the end of the tab row: a blank tab. The next task pressed opens a
+  // fresh tab (e.g. a second 'sho') instead of switching to the old one.
+  var blankTab = false;
+  var newTabBtn = document.createElement('button');
+  newTabBtn.className = 'card-tab card-new-tab'; newTabBtn.textContent = '+';
+  newTabBtn.title = 'New blank tab — then pick a task below';
+  newTabBtn.onclick = function (e) {
+    e.stopPropagation();
+    blankTab = true; activeKey = null;
+    Object.keys(tabs).forEach(function (t) { tabs[t].btn.classList.remove('active'); });
+    Object.keys(actionBtns).forEach(function (t) { actionBtns[t].classList.remove('cur'); });
+    newTabBtn.classList.add('active');
+    bodyEl.textContent = 'Pick a task below.';
+    refsEl.hidden = true; clipEl.hidden = true; askEl.hidden = true;
+  };
+  tabsEl.appendChild(newTabBtn);
+
   var tabs = {};       // key -> { btn, text }
   var contCards = {};  // task key -> the continuation card it already spawned
   var actionBtns = {}; // key -> button
@@ -2995,7 +3015,7 @@ function buildCard(opts) {
 
   function show(k) {
     var changed = activeKey !== k;
-    activeKey = k;
+    activeKey = k; blankTab = false; newTabBtn.classList.remove('active');
     Object.keys(tabs).forEach(function (t) { tabs[t].btn.classList.toggle('active', t === k); });
     Object.keys(actionBtns).forEach(function (t) { actionBtns[t].classList.toggle('cur', t === k); });
     var isAsk = !!cardTask(k).ask;
@@ -3013,8 +3033,9 @@ function buildCard(opts) {
     var t = cardTask(k);
     var btn = document.createElement('button');
     btn.className = 'card-tab'; setTaskLabel(btn, t); btn.title = t.title;
+    if (k.indexOf('~') !== -1) btn.textContent += ' ' + k.split('~')[1];
     btn.onclick = function () { if (activeKey !== k) show(k); };
-    tabsEl.appendChild(btn);
+    tabsEl.insertBefore(btn, newTabBtn);
     tabs[k] = { btn: btn, text: '', pending: '', clip: null };
     return tabs[k];
   }
@@ -3195,9 +3216,13 @@ function buildCard(opts) {
         : ' — press again on its tab to regenerate');
     b.onclick = function () {
       if (t.ask) { ensureTab(k); show(k); return; }
-      if (!tabs[k]) run(k);
-      else if (activeKey !== k) show(k);
-      else { run(k, null, null, true); focusCardTop(); }
+      if (blankTab && tabs[k]) {
+        var n = 2; while (tabs[k + '~' + n]) n++;
+        run(k + '~' + n);
+      }
+      else if (!tabs[k]) run(k);
+      else if (activeKey && activeKey.split('~')[0] === k) { run(activeKey, null, null, true); focusCardTop(); }
+      else show(k);
     };
     actionBtns[k] = b;
     // A single-card card knows which card it sits on, so its task buttons can
@@ -7254,6 +7279,42 @@ function bindNavHold(btn, openMenu) {
   }, true);
 }
 
+// #→ button menu, opened beside the button. Tap shows the jumps; hold also
+// shows the toggle that makes a tap go straight to the top.
+function gotoJump(where) {
+  var arr = proseWraps();
+  if (!arr.length) return;
+  var i = where === 'top' ? 0 : where === 'end' ? arr.length - 1 : Math.floor((arr.length - 1) / 2);
+  goToWrap(arr[i], true);
+}
+function showGotoQuickMenu(withSetting) {
+  var m = document.getElementById('para-ctx-menu');
+  m.innerHTML = '';
+  function item(label, fn) {
+    var b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = function (e) { e.stopPropagation(); hideParaCtxMenu(); fn(); };
+    m.appendChild(b);
+  }
+  item('⤒ Top', function () { gotoJump('top'); });
+  item('⇕ Middle', function () { gotoJump('mid'); });
+  item('⤓ Bottom', function () { gotoJump('end'); });
+  item('# Card number…', openGotoPanel);
+  if (focusHistory.length) item('↩ Back', goBackFocus);
+  if (withSetting) {
+    m.appendChild(document.createElement('hr'));
+    item((cfg.gotoTapTop ? '✓ ' : '☐ ') + 'Tap #→ goes to top', function () {
+      cfg.gotoTapTop = !cfg.gotoTapTop; saveCfg();
+    });
+  }
+  m.style.display = 'flex';
+  var r = document.getElementById('para-goto-btn').getBoundingClientRect();
+  var w = m.offsetWidth, h = m.offsetHeight;
+  var left = document.body.classList.contains('nav-left') ? r.right + 8 : r.left - w - 8;
+  m.style.left = Math.max(6, Math.min(left, window.innerWidth - w - 6)) + 'px';
+  m.style.top = Math.max(6, Math.min(r.top + r.height / 2 - h / 2, window.innerHeight - h - 6)) + 'px';
+}
+
 // The span picker, opened by holding the mode button while in TTS mode.
 function showTtsSpanMenu(x, y) {
   var m = document.getElementById('para-ctx-menu');
@@ -8265,7 +8326,12 @@ document.addEventListener('DOMContentLoaded', function () {
       w.classList.remove('speaking', 'paused', 'tts-initiated');
     });
   };
-  document.getElementById('para-goto-btn').onclick = function () { openGotoPanel(); };
+  var gotoBtn2 = document.getElementById('para-goto-btn');
+  gotoBtn2.onclick = function () {
+    if (cfg.gotoTapTop) gotoJump('top');
+    else showGotoQuickMenu(false);
+  };
+  bindNavHold(gotoBtn2, function () { showGotoQuickMenu(true); });
   document.getElementById('font-inc-btn').onclick = function () { changeFontSize(1); };
   document.getElementById('font-dec-btn').onclick = function () { changeFontSize(-1); };
   var modeBtn = document.getElementById('para-mode-btn');
@@ -8627,7 +8693,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   // Run an action and remember it for ".".
   function act(fn) { lastAct = fn; fn(); }
-  var lastG = 0, numBuf = null, markMode = null;
+  var lastG = 0, numBuf = null, markMode = null, cnt = '';
   // ── Search (this chapter, ignoring case) ──
   var searchQ = '', searchDir = 1, searchMatches = [], searchIdx = -1;
   var searchBar = document.createElement('div');
@@ -8709,8 +8775,9 @@ document.addEventListener('DOMContentLoaded', function () {
     ['Move', [
       ['j / k', 'Next / previous card'],
       ['↑ / ↓', 'Next / previous card (TTS mode) or scroll'],
-      ['gg / G', 'Top / bottom of chapter'],
-      [':N Enter', 'Go to card N'],
+      ['gg / G (H / L)', 'Top / bottom of chapter'],
+      ['M', 'Middle card'],
+      [':N Enter, :NG, Ngg, NG', 'Go to card N'],
       ['Alt+PgUp/PgDn', 'Previous / next chapter'],
       ['q', 'Toggle focus / TTS mode']
     ]],
@@ -8843,7 +8910,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // :N Enter — go to card #N (Esc or any other key cancels).
     if (numBuf !== null && !e.ctrlKey && !e.metaKey) {
       if (/^[0-9]$/.test(key)) { take(); numBuf += key; return; }
-      if (key === 'enter') {
+      if (key === 'enter' || e.key === 'G') {
         take();
         var w = numBuf ? wrapByParaNum(parseInt(numBuf, 10)) : null;
         numBuf = null;
@@ -8861,12 +8928,19 @@ document.addEventListener('DOMContentLoaded', function () {
       take(); menu.children[mi].click(); return;
     }
     if (e.shiftKey && 'seoat'.indexOf(key) !== -1) { take(); act(function () { shiftKey(key); }); return; }
-    // G: bottom of the scroll; gg (two presses within 600ms): top.
+    // Count prefix: 12G or 12gg goes to card #12.
+    if (/^[0-9]$/.test(key) && !e.shiftKey && book) { take(); cnt += key; return; }
+    var n = cnt; if (key !== 'g') cnt = '';
+    // G / L: bottom of the scroll; gg / H (two g presses within 600ms): top; M: middle card.
     var cc = document.getElementById('chapter-content');
-    if (key === 'g' && cc) {
+    if (cc && (key === 'g' || (e.shiftKey && 'hlm'.indexOf(key) !== -1))) {
       take();
-      if (e.shiftKey) cc.scrollTop = cc.scrollHeight;
-      else if (Date.now() - lastG < 600) { cc.scrollTop = 0; lastG = 0; }
+      var goN = function () { cnt = ''; var w = wrapByParaNum(parseInt(n, 10)); if (w) goToWrap(w, true); };
+      if (key === 'm') { var arr = proseWraps(); if (arr.length) goToWrap(arr[Math.floor((arr.length - 1) / 2)], true); }
+      else if (n && key === 'g' && e.shiftKey) goN();
+      else if (key === 'l' || (key === 'g' && e.shiftKey)) cc.scrollTop = cc.scrollHeight;
+      else if (key === 'h') cc.scrollTop = 0;
+      else if (Date.now() - lastG < 600) { lastG = 0; if (n) goN(); else cc.scrollTop = 0; }
       else lastG = Date.now();
       return;
     }
