@@ -202,6 +202,8 @@ input[type=text]:focus, input[type=password]:focus, textarea:focus, select:focus
 #search-bar span { color: var(--dim); margin-right: 4px; }
 #search-bar input { width: calc(100% - 30px); font-size: 14px; background: none; border: 0; color: var(--text); outline: none; }
 #search-bar.nomatch { border-top-color: #e5484d; }
+.card-body > div + div { margin-top: 1.65em; }
+.card-body .tts-sel { outline: 2px solid var(--tts); outline-offset: 2px; border-radius: 3px; }
 #search-bar.nomatch::after { content: 'no match'; position: absolute; right: 10px; top: 5px; color: #e5484d; font-size: 13px; }
 .card-actions .card-custom { font-style: italic; }
 .card-actions .card-add-prompt { font-weight: 600; }
@@ -760,7 +762,7 @@ button.dg-primary:hover:not(:disabled) { background: var(--accent); filter: brig
 .card-body:hover { color: var(--text); }
 body.ai-text-normal .card-body,
 body.ai-text-normal .ai-result { font-size: inherit; }
-.llm-card.tts-initiated .card-body { color: var(--accent); font-style: italic; }
+.llm-card.tts-initiated .card-body, .card-body .tts-now { color: var(--accent); font-style: italic; }
 /* Folded: header stays so the card can be reopened, everything else hides.
    Set when TTS starts on the original paragraph, so generated text does not
    sit between the reader and the words being read aloud. */
@@ -1563,6 +1565,8 @@ var bookKey = '';
 var currentSpeakingWrap = null;
 var ttsIsPaused = false;
 var lastActiveWrap = null;
+// The AI card last used by tab click, gt / gT or ( / ); p reads it while it is current.
+var aiFocusCard = null;
 var lastActiveCi = -1;
 var lastActiveBidx = -1;
 var focusedWrap = null;
@@ -2973,6 +2977,7 @@ function buildCard(opts) {
 
   var head = document.createElement('div'); head.className = 'card-head';
   var tabsEl = document.createElement('div'); tabsEl.className = 'card-tabs';
+  tabsEl.addEventListener('click', function () { aiFocusCard = card; });
   var foldBtn = document.createElement('button');
   foldBtn.className = 'card-fold'; foldBtn.textContent = '▾';
   foldBtn.title = 'Fold this card';
@@ -3049,19 +3054,27 @@ function buildCard(opts) {
   // that speech settles, success or failure. The generation guard keeps a run
   // that was already stopped (and possibly restarted) from stripping the
   // styling belonging to whatever is playing now.
-  function startCardTts(text) {
+  // el: the one paragraph being read, styled alone; else the whole card is.
+  function startCardTts(text, el) {
     stopAllTts();
-    var gen = ttsGen;
-    card.classList.add('tts-initiated'); ttsOn = true;
-    _cardTtsOff.push(function () { ttsOn = false; });
+    var gen = ttsGen, on = el || card, cls = el ? 'tts-now' : 'tts-initiated';
+    on.classList.add(cls); ttsOn = true;
+    _cardTtsOff.push(function () { ttsOn = false; on.classList.remove(cls); });
     var done = function () {
       if (gen !== ttsGen) return;
-      card.classList.remove('tts-initiated'); ttsOn = false;
+      on.classList.remove(cls); ttsOn = false;
     };
     ttsSpeak(text).then(done, done);
   }
 
   // Pull the (#N) citations the model wrote, in first-mention order.
+  // One block per paragraph (split on blank lines), so ( / ) can pick one.
+  function setBody(text) {
+    bodyEl.textContent = '';
+    String(text || '').split(/\n\s*\n/).forEach(function (t) {
+      var d = document.createElement('div'); d.textContent = t; bodyEl.appendChild(d);
+    });
+  }
   function renderRefs(text) {
     refsEl.innerHTML = '';
     var nums = [];
@@ -3143,8 +3156,8 @@ function buildCard(opts) {
     Object.keys(tabs).forEach(function (t) { tabs[t].btn.classList.toggle('active', t === k); });
     Object.keys(actionBtns).forEach(function (t) { actionBtns[t].classList.toggle('cur', t === k); });
     var isAsk = !!cardTask(k).ask;
-    bodyEl.textContent = tabs[k].text || tabs[k].pending
-      || (isAsk ? 'Ask anything about this passage, or pick a question below.' : '');
+    setBody(tabs[k].text || tabs[k].pending
+      || (isAsk ? 'Ask anything about this passage, or pick a question below.' : ''));
     renderRefs(tabs[k].text);
     renderClip(k);
     askEl.hidden = !isAsk;
@@ -3222,7 +3235,7 @@ function buildCard(opts) {
           : null;
         saveCardTab(opts.ci, opts.bidx, k, tab.text, tab.clip, opts.srcLabel);
         if (activeKey === k) {
-          bodyEl.textContent = out; renderRefs(out); renderClip(k);
+          setBody(out); renderRefs(out); renderClip(k);
           textShownAt = Date.now();
         }
         if (onDone) onDone(out);
@@ -3234,7 +3247,7 @@ function buildCard(opts) {
         tab.pending = (prior ? prior + '\n\n' : '') + '⚠ ' + e.message;
         tab.clip = prior && fromPnum != null
           ? { fromPnum: startPnum, lastPnum: null, nextPnum: fromPnum } : null;
-        if (activeKey === k) { bodyEl.textContent = tab.pending; renderRefs(tab.text); renderClip(k); }
+        if (activeKey === k) { setBody(tab.pending); renderRefs(tab.text); renderClip(k); }
       });
   }
   // ── ai tab ── The source the model sees: clipped to one request, markers
@@ -3450,9 +3463,11 @@ function buildCard(opts) {
     e.stopPropagation();
     if (ttsOn) { stopAllTts(); return; }
     if (Date.now() - textShownAt < CLICK_GUARD_MS) return;
-    var txt = activeKey && tabs[activeKey] && tabs[activeKey].text;
+    // A paragraph picked with ( / ) is read alone; otherwise the whole tab.
+    var sel = bodyEl.querySelector('.tts-sel');
+    var txt = sel ? sel.textContent : activeKey && tabs[activeKey] && tabs[activeKey].text;
     if (!txt) return;
-    startCardTts(txt);
+    startCardTts(txt, sel);
   };
 
   // Restore whatever has already been generated for this slot. A card the
@@ -7527,6 +7542,7 @@ function setTtsSpan(n) {
 function ttsSpanLabel(n) { return n === Infinity ? '→end' : String(n); }
 
 function paraNavGo(dir) {
+  aiFocusCard = null; // j / k leave the AI card
   var arr = navWraps();
   if (!arr.length) return;
   var idx = lastActiveWrap ? arr.indexOf(lastActiveWrap) : -1;
@@ -8681,6 +8697,26 @@ document.addEventListener('DOMContentLoaded', function () {
     if (el.matches('input, textarea, select, [contenteditable="true"]')) { el.focus(); return; }
     el.click();
   }
+  // v: hint labels on the paragraph cards and AI cards on screen; picking one
+  // only focuses it (no read-aloud, no task).
+  function focusItems() {
+    var items = [], blocks = new Map();
+    cardsOnScreen().forEach(function (w) { blocks.set(blockOf(w), w); });
+    blocks.forEach(function (w, b) {
+      if (onScreen(b)) items.push({ el: b, run: function () { goToWrap(w, true); setChild(null); } });
+    });
+    document.querySelectorAll('#content-inner .llm-card').forEach(function (card) {
+      var body = card.querySelector('.card-body');
+      if (!body || !onScreen(body)) return;
+      items.push({ el: body, run: function () {
+        var w = card.closest('.para-wrap');
+        if (w) { goToWrap(w, true); setChild(card); }
+        else { clearParaFocus(); setChild(null); card.classList.add('ch-top-sel', 'kb-sel'); card.scrollIntoView({ block: 'nearest' }); }
+        aiFocusCard = card;
+      } });
+    });
+    return items;
+  }
   function clickItems() {
     var items = [], blocks = new Map();
     cardsOnScreen().forEach(function (w) { blocks.set(blockOf(w), w); });
@@ -8824,10 +8860,35 @@ document.addEventListener('DOMContentLoaded', function () {
     return selChild && w && selChild.isConnected && w.contains(selChild) ? selChild : null;
   }
   // Switch the current AI card's tab by dir (+1 / -1), wrapping around.
-  function cardTabStep(dir) {
+  // The AI card keys act on: the chapter card picked with k, else the child
+  // card picked with l, else the current card's first AI card.
+  function curAiCard() {
     var card = document.querySelector('.llm-card.ch-top-sel'), c = curChild(), w = curWrap();
-    if (!card) card = c && c.classList.contains('llm-card') ? c : w && w.querySelector(':scope > .llm-card');
+    if (!card && c && c.classList.contains('llm-card')) card = c;
+    if (!card && aiFocusCard && aiFocusCard.isConnected) card = aiFocusCard;
+    if (!card && w) card = [].find.call(w.querySelectorAll('.llm-card'), function (x) {
+      return !x.classList.contains('folded') && x.querySelector('.card-body').textContent.trim();
+    }) || null;
+    return card;
+  }
+  // ( / ): pick the previous / next paragraph of the AI card's text; p then reads it.
+  function cardParaStep(dir) {
+    var card = curAiCard();
     if (!card) return;
+    aiFocusCard = card;
+    var paras = [].filter.call(card.querySelector('.card-body').children,
+      function (p) { return p.textContent.trim(); });
+    if (!paras.length) return;
+    var cur = card.querySelector('.card-body .tts-sel'), i = paras.indexOf(cur);
+    if (cur) cur.classList.remove('tts-sel');
+    i = i === -1 ? (dir > 0 ? 0 : paras.length - 1) : Math.min(Math.max(i + dir, 0), paras.length - 1);
+    paras[i].classList.add('tts-sel');
+    paras[i].scrollIntoView({ block: 'nearest' });
+  }
+  function cardTabStep(dir) {
+    var card = curAiCard();
+    if (!card) return;
+    aiFocusCard = card;
     var tabs = [].filter.call(card.querySelectorAll('.card-tabs .card-tab:not(.card-new-tab)'),
       function (b) { return !b.disabled && b.offsetParent !== null; });
     if (!tabs.length) return;
@@ -8860,7 +8921,10 @@ document.addEventListener('DOMContentLoaded', function () {
       var yc = c || w.querySelector(':scope > .llm-card');
       if (yc && yc.__copy) yc.__copy();
     } else if (key === 'p') {
-      if (c) c.querySelector('.card-body').click(); else tapTtsCard(w);
+      // A paragraph picked with ( / ): click its card's body, which reads just it.
+      var ac = curAiCard();
+      if (ac) ac.querySelector('.card-body').click();
+      else if (c) c.querySelector('.card-body').click(); else tapTtsCard(w);
     } else if (key === 'h') {
       setChild(null);
     } else if (key === 'l') {
@@ -9013,6 +9077,7 @@ document.addEventListener('DOMContentLoaded', function () {
       ['M', 'Middle card'],
       ['0 / $', 'Align card top to screen top / card bottom to screen bottom'],
       ['zt / zz / zb', 'Current card to top / middle / bottom of screen'],
+      ['v', 'Pick a card or AI card to focus (no action)'],
       ['gt / gT', 'Next / previous tab on the current AI card'],
       [':N Enter, :NG, Ngg, NG', 'Go to card N'],
       ['{ / }, Alt+PgUp/PgDn', 'Previous / next chapter'],
@@ -9215,6 +9280,9 @@ document.addEventListener('DOMContentLoaded', function () {
       flushOp(); // any other key: settle the pending op, then handle the key as usual
     }
     if (!e.shiftKey && book && !cnt && OP_TASKS[key]) { take(); startOp(key); return; }
+    if ((e.key === '(' || e.key === ')') && !e.ctrlKey && !e.metaKey && !e.altKey && book) {
+      take(); act(function () { cardParaStep(e.key === ')' ? 1 : -1); }); return;
+    }
     // gt / gT: next / previous tab on the current AI card.
     if (key === 't' && Date.now() - lastG < 600 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       take(); lastG = 0;
@@ -9252,6 +9320,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (e.shiftKey && key !== '+') return;
     if (key === 'f') { take(); startHints(clickItems()); }
+    else if (key === 'v') { take(); startHints(focusItems()); }
     else if (key === '.') { take(); if (lastAct) lastAct(); }
     else if (key === '+' || key === '=') { take(); act(function () { changeFontSize(1); }); }
     else if (key === '-') { take(); act(function () { changeFontSize(-1); }); }
