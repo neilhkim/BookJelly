@@ -3257,7 +3257,12 @@ function buildCard(opts) {
     var go = document.createElement('button'); go.textContent = 'ask';
     function submit() { var q = inp.value.trim(); if (q) { inp.value = ''; ask(q); } }
     go.onclick = function (e) { e.stopPropagation(); submit(); };
-    inp.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter') submit(); };
+    inp.onkeydown = function (e) {
+      e.stopPropagation();
+      if (e.key === 'Enter') submit();
+      // Esc leaves the box so the reader's keyboard shortcuts work again.
+      else if (e.key === 'Escape') { e.preventDefault(); inp.blur(); }
+    };
     inp.onclick = function (e) { e.stopPropagation(); };
     row.appendChild(inp); row.appendChild(go);
     askEl.appendChild(row);
@@ -3304,7 +3309,13 @@ function buildCard(opts) {
         ? ' — press again on its tab for another one'
         : ' — press again on its tab to regenerate');
     b.onclick = function () {
-      if (t.ask) { ensureTab(k); show(k); return; }
+      if (t.ask) {
+        ensureTab(k); show(k);
+        // Straight into the question box, so the reader can type at once.
+        var inp = askEl.querySelector('input');
+        if (inp) inp.focus({ preventScroll: true });
+        return;
+      }
       if (blankTab && tabs[k]) {
         var n = 2; while (tabs[k + '~' + n]) n++;
         run(k + '~' + n);
@@ -8799,6 +8810,33 @@ document.addEventListener('DOMContentLoaded', function () {
   // Run an action and remember it for ".".
   function act(fn) { lastAct = fn; fn(); }
   var lastG = 0, numBuf = null, markMode = null, cnt = '';
+  // sNj / hNj / lNj / bNj: summary / shorter / longer / bullets over this card
+  // and the N cards below it, as one range card (same as the hold-for-span menu).
+  var OP_TASKS = { s: ['sum', 'card-para'], h: ['sho', 'card-sho'], l: ['lon', 'card-lon'], b: ['bul', 'card-bul'] };
+  var opPend = null; // { op, n, timer } while waiting for a count and j
+  function opSpan(op, n) {
+    var w = curWrap(), t = OP_TASKS[op];
+    if (!w || !t || w.classList.contains('span-hidden')) return;
+    aiSpanFromWrap(w, n + 1, t[0], t[1], 'cards');
+  }
+  function clearOp() { if (opPend) clearTimeout(opPend.timer); opPend = null; }
+  // The op key was not followed by a count and j. A bare s is still the plain
+  // summary, run now rather than when it was pressed, so s3j never also
+  // spends a request on the single card. h / l already ran when pressed.
+  function flushOp() {
+    var p = opPend; clearOp();
+    if (p && p.op === 's' && !p.n) act(function () { cardKey('s'); });
+  }
+  function armOpTimer() {
+    clearTimeout(opPend.timer);
+    opPend.timer = setTimeout(flushOp, 800);
+  }
+  function startOp(key) {
+    clearOp();
+    if (key === 'h' || key === 'l') act(function () { cardKey(key); });
+    opPend = { op: key, n: '', timer: null };
+    armOpTimer();
+  }
   // ── Search (this chapter, ignoring case) ──
   var searchQ = '', searchDir = 1, searchMatches = [], searchIdx = -1;
   var searchBar = document.createElement('div');
@@ -8883,6 +8921,7 @@ document.addEventListener('DOMContentLoaded', function () {
       ['↑ / ↓', 'Next / previous card (TTS mode) or scroll'],
       ['gg / G (H / L)', 'Top / bottom of chapter'],
       ['M', 'Middle card'],
+      ['0 / $', 'Align card top to screen top / card bottom to screen bottom'],
       [':N Enter, :NG, Ngg, NG', 'Go to card N'],
       ['{ / }, Alt+PgUp/PgDn', 'Previous / next chapter'],
       ['q', 'Toggle focus / TTS mode']
@@ -8904,6 +8943,7 @@ document.addEventListener('DOMContentLoaded', function () {
       ['T', 'Summary + TTS count menu'],
       ['A', 'Ask AI about the chapter'],
       ['l / h', 'Select next child card / back to card'],
+      ['sNj / hNj / lNj / bNj', 'Summary / shorter / longer / bullets of this card + N below'],
       ['c', 'Collapse / open block']
     ]],
     ['Other', [
@@ -9037,13 +9077,38 @@ document.addEventListener('DOMContentLoaded', function () {
       if (sc) { take(); sc.scrollBy(0, (lineDown ? 1 : -1) * 3 * (parseFloat(getComputedStyle(sc).lineHeight) || 24)); }
       return;
     }
+    if (opPend && key === 'escape') { take(); clearOp(); return; }
     if (e.ctrlKey || e.metaKey || key.length !== 1) return;
     var menu = document.getElementById('para-ctx-menu');
     var mi = MENU_KEYS.indexOf(key);
     if (menu && menu.style.display === 'flex' && !e.shiftKey && mi !== -1 && menu.children[mi]) {
       take(); menu.children[mi].click(); return;
     }
+    // Operator pending (s / h / l / b): digits build the count, j runs it.
+    if (opPend) {
+      if (!e.shiftKey && /^[0-9]$/.test(key)) { take(); opPend.n += key; armOpTimer(); return; }
+      if (!e.shiftKey && key === 'j' && opPend.n) {
+        take();
+        var op = opPend.op, opN = parseInt(opPend.n, 10);
+        clearOp();
+        act(function () { opSpan(op, opN); });
+        return;
+      }
+      flushOp(); // any other key: settle the pending op, then handle the key as usual
+    }
+    if (!e.shiftKey && book && !cnt && OP_TASKS[key]) { take(); startOp(key); return; }
     if (e.shiftKey && 'seoat'.indexOf(key) !== -1) { take(); act(function () { shiftKey(key); }); return; }
+    // 0 / $: put the current card's top at the top of the screen / its bottom at
+    // the bottom. 0 is only this when no count is being typed (vim: 10G).
+    if (book && ((key === '0' && !cnt && !e.shiftKey) || e.key === '$')) {
+      var aw = curWrap(), asc = document.getElementById('chapter-content');
+      if (aw && asc) {
+        take();
+        var ar = aw.getBoundingClientRect(), sr = asc.getBoundingClientRect();
+        asc.scrollBy(0, e.key === '$' ? ar.bottom - sr.bottom : ar.top - sr.top);
+        return;
+      }
+    }
     // Count prefix: 12G or 12gg goes to card #12.
     if (/^[0-9]$/.test(key) && !e.shiftKey && book) { take(); cnt += key; return; }
     var n = cnt; if (key !== 'g') cnt = '';
