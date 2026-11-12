@@ -9022,6 +9022,7 @@ document.addEventListener('DOMContentLoaded', function () {
       ['+ / -', 'Bigger / smaller text'],
       ['Space', 'Stop reading aloud'],
       ['Esc', 'Close panel / leave AI question box / stop all speech'],
+      ['*', 'No card focused: chapter card with all tasks'],
       ['?', 'This help (/ filters it)']
     ]]
   ];
@@ -9121,6 +9122,12 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (key === 'z' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && book) { take(); zPend = true; return; }
     if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { take(); openKeysHelp(); return; }
+    // * with no card focused: press the chapter bar's * button.
+    if (e.key === '*' && !e.ctrlKey && !e.metaKey && !e.altKey && book
+        && !(lastActiveWrap && proseWraps().indexOf(lastActiveWrap) !== -1)) {
+      var allB = document.getElementById('ch-all-btn');
+      if (allB && allB.style.display !== 'none') { take(); allB.click(); return; }
+    }
     // / opens the search bar; n repeats, N repeats reversed.
     if (!e.ctrlKey && !e.metaKey && !e.altKey && book) {
       if (e.key === '/') { take(); openSearch(1); return; }
