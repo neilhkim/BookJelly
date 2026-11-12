@@ -1895,6 +1895,15 @@ function foldCardsIn(wrap) {
   });
 }
 
+// zM / zR: fold or unfold every AI card in the chapter.
+function foldAllCards(fold) {
+  document.querySelectorAll('#chapter-content .llm-card').forEach(function (c) {
+    c.classList.toggle('folded', fold);
+    var fb = c.querySelector('.card-fold');
+    if (fb) { fb.textContent = fold ? '▸' : '▾'; fb.title = fold ? 'Unfold this card' : 'Fold this card'; }
+  });
+}
+
 function startParaChainTts(wrap, remaining) {
   stopAllTts();
   foldCardsIn(wrap);
@@ -8809,7 +8818,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   // Run an action and remember it for ".".
   function act(fn) { lastAct = fn; fn(); }
-  var lastG = 0, numBuf = null, markMode = null, cnt = '';
+  var lastG = 0, numBuf = null, markMode = null, cnt = '', zPend = false;
   // sNj / hNj / lNj / bNj: summary / shorter / longer / bullets over this card
   // and the N cards below it, as one range card (same as the hold-for-span menu).
   var OP_TASKS = { s: ['sum', 'card-para'], h: ['sho', 'card-sho'], l: ['lon', 'card-lon'], b: ['bul', 'card-bul'] };
@@ -8944,7 +8953,8 @@ document.addEventListener('DOMContentLoaded', function () {
       ['A', 'Ask AI about the chapter'],
       ['l / h', 'Select next child card / back to card'],
       ['sNj / hNj / lNj / bNj', 'Summary / shorter / longer / bullets of this card + N below'],
-      ['c', 'Collapse / open block']
+      ['c', 'Collapse / open block'],
+      ['zm / zr (zM / zR)', 'Fold / unfold all AI cards']
     ]],
     ['Other', [
       ['f', 'Click hints (a s d f labels)'],
@@ -9037,6 +9047,19 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     if (isTyping(e)) return;
+    // zm / zr (also zM / zR, vim folds): fold / unfold all AI cards; there are
+    // no nested levels, so the lower and upper case do the same. Checked before
+    // m starts a mark. A lone Shift (for zM) keeps the z waiting; any other key
+    // drops it and is handled as usual.
+    if (zPend && !/^(shift|alt|control|meta)$/.test(key)) {
+      zPend = false;
+      if ((key === 'm' || key === 'r') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        take(); var fold = key === 'm';
+        act(function () { foldAllCards(fold); });
+        return;
+      }
+    }
+    if (key === 'z' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && book) { take(); zPend = true; return; }
     if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { take(); openKeysHelp(); return; }
     // / opens the search bar; n repeats, N repeats reversed.
     if (!e.ctrlKey && !e.metaKey && !e.altKey && book) {
