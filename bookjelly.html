@@ -8828,6 +8828,18 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!w || !t || w.classList.contains('span-hidden')) return;
     aiSpanFromWrap(w, n + 1, t[0], t[1], 'cards');
   }
+  // Scroll so the current card's top meets the screen top ('t'), its bottom
+  // the screen bottom ('b'), or its middle the screen middle ('z').
+  // Used by 0 / $ and zt / zb / zz. Returns false when there is no card.
+  function alignCard(where) {
+    var w = curWrap(), sc = document.getElementById('chapter-content');
+    if (!w || !sc) return false;
+    var r = w.getBoundingClientRect(), s = sc.getBoundingClientRect();
+    sc.scrollBy(0, where === 't' ? r.top - s.top
+      : where === 'b' ? r.bottom - s.bottom
+      : (r.top + r.bottom) / 2 - (s.top + s.bottom) / 2);
+    return true;
+  }
   function clearOp() { if (opPend) clearTimeout(opPend.timer); opPend = null; }
   // The op key was not followed by a count and j. A bare s is still the plain
   // summary, run now rather than when it was pressed, so s3j never also
@@ -8931,6 +8943,7 @@ document.addEventListener('DOMContentLoaded', function () {
       ['gg / G (H / L)', 'Top / bottom of chapter'],
       ['M', 'Middle card'],
       ['0 / $', 'Align card top to screen top / card bottom to screen bottom'],
+      ['zt / zz / zb', 'Current card to top / middle / bottom of screen'],
       [':N Enter, :NG, Ngg, NG', 'Go to card N'],
       ['{ / }, Alt+PgUp/PgDn', 'Previous / next chapter'],
       ['q', 'Toggle focus / TTS mode']
@@ -9058,6 +9071,10 @@ document.addEventListener('DOMContentLoaded', function () {
         act(function () { foldAllCards(fold); });
         return;
       }
+      // zt / zz / zb: current card to the top / middle / bottom of the screen.
+      if ((key === 't' || key === 'z' || key === 'b') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && book) {
+        take(); alignCard(key); return;
+      }
     }
     if (key === 'z' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && book) { take(); zPend = true; return; }
     if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { take(); openKeysHelp(); return; }
@@ -9124,13 +9141,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // 0 / $: put the current card's top at the top of the screen / its bottom at
     // the bottom. 0 is only this when no count is being typed (vim: 10G).
     if (book && ((key === '0' && !cnt && !e.shiftKey) || e.key === '$')) {
-      var aw = curWrap(), asc = document.getElementById('chapter-content');
-      if (aw && asc) {
-        take();
-        var ar = aw.getBoundingClientRect(), sr = asc.getBoundingClientRect();
-        asc.scrollBy(0, e.key === '$' ? ar.bottom - sr.bottom : ar.top - sr.top);
-        return;
-      }
+      if (alignCard(e.key === '$' ? 'b' : 't')) { take(); return; }
     }
     // Count prefix: 12G or 12gg goes to card #12.
     if (/^[0-9]$/.test(key) && !e.shiftKey && book) { take(); cnt += key; return; }
