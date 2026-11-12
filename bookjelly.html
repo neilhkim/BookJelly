@@ -9122,9 +9122,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (key === 'z' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && book) { take(); zPend = true; return; }
     if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { take(); openKeysHelp(); return; }
-    // * with no card focused: press the chapter bar's * button.
+    // * with no card highlighted (none picked yet, or Esc cleared it): press
+    // the chapter bar's * button.
     if (e.key === '*' && !e.ctrlKey && !e.metaKey && !e.altKey && book
-        && !(lastActiveWrap && proseWraps().indexOf(lastActiveWrap) !== -1)) {
+        && !document.querySelector('#content-inner .para-wrap.para-focused')) {
       var allB = document.getElementById('ch-all-btn');
       if (allB && allB.style.display !== 'none') { take(); allB.click(); return; }
     }
