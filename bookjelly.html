@@ -8003,6 +8003,17 @@ document.getElementById('hl-add-btn').onclick = function () {
 var FONT_SIZES = [];
 for (var fs = 10; fs <= 40; fs++) FONT_SIZES.push(fs);
 FONT_SIZES.push(44, 48, 54, 60);
+// Reading font: [cfg value, label, CSS font-family]. 'mono' matches a terminal like Claude Code's (e.g. Cascadia Mono).
+var FONT_FAMILIES = [
+  ['sans', 'Sans', ''],
+  ['serif', 'Serif', "Georgia, 'Iowan Old Style', 'Times New Roman', serif"],
+  ['mono', 'Mono (terminal)', "'Cascadia Mono', 'Cascadia Code', Consolas, 'SF Mono', Menlo, ui-monospace, monospace"],
+  ['system', 'System UI', "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"]
+];
+function applyFontFamily(v) {
+  var f = FONT_FAMILIES.find(function (x) { return x[0] === v; });
+  document.getElementById('content-inner').style.fontFamily = f ? f[2] : '';
+}
 function changeFontSize(delta) {
   var cur = parseFloat(cfg.fontSize);
   if (!(cur > 0)) cur = 24;
@@ -8228,6 +8239,7 @@ function buildSettings() {
   })();
   h('Display');
   stepsRow('Font size', 'fontSize', FONT_SIZES, 24, 'px', function (v) { document.getElementById('content-inner').style.fontSize = v + 'px'; });
+  row('Font', sel('fontFamily', FONT_FAMILIES, 'sans', applyFontFamily));
   stepsRow('TTS speed', 'ttsRate', [0.8, 0.9, 1.0, 1.1, 1.2, 1.4, 1.7, 2.0], 1, '×');
   sliderRow('Min words for note/summarize', 'minParaWords', 0, 100, 5, 20, ' words', function () {
     if (book) goChapter(chIdx, true);
@@ -8276,6 +8288,7 @@ function buildSettings() {
   applyNavSide(cfg.navSide || 'right');
 
   if (cfg.fontSize) document.getElementById('content-inner').style.fontSize = cfg.fontSize + 'px';
+  applyFontFamily(cfg.fontFamily);
 
   var closeCfgBtn = document.createElement('button');
   closeCfgBtn.textContent = '✕ Close Settings';
