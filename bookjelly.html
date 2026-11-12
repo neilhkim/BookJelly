@@ -1573,6 +1573,12 @@ var paraFocusDetached = false;
 function clearParaFocus() {
   if (focusedWrap) { focusedWrap.classList.remove('para-focused'); focusedWrap = null; }
   document.querySelectorAll('.para-wrap.para-focused').forEach(function (w) { w.classList.remove('para-focused'); });
+  document.querySelectorAll('.llm-card.ch-top-sel').forEach(function (c) { c.classList.remove('ch-top-sel', 'kb-sel'); });
+}
+// The chapter-level card sitting right above card #1, if any.
+function chapterTopCard() {
+  var first = proseWraps()[0], p = first && first.previousElementSibling;
+  return p && p.classList.contains('llm-card') ? p : null;
 }
 
 // Where the focus has been, most recent last. Only jumps that skip around
@@ -9224,6 +9230,17 @@ document.addEventListener('DOMContentLoaded', function () {
     else if (key === '-') { take(); act(function () { changeFontSize(-1); }); }
     else if ('pshlaeocy'.indexOf(key) !== -1) { take(); act(function () { cardKey(key); }); }
     else if (key === 'q') { take(); act(function () { modeBtn.onclick(); }); }
+    // k on card #1 goes up to the chapter card above it; j comes back to #1.
+    else if (key === 'j' && document.querySelector('.llm-card.ch-top-sel')) {
+      take(); act(function () { var w0 = proseWraps()[0]; clearParaFocus(); if (w0) goToWrap(w0, true); });
+    }
+    else if (key === 'k' && chapterTopCard() && proseWraps()[0]
+             && proseWraps()[0].classList.contains('para-focused')) {
+      take(); act(function () {
+        var c = chapterTopCard(); clearParaFocus();
+        c.classList.add('ch-top-sel', 'kb-sel'); scrollElToTop(c, true);
+      });
+    }
     else if (key === 'j') { take(); act(function () { for (var i = 0; i < (parseInt(n, 10) || 1); i++) dnBtn.click(); }); }
     else if (key === 'k') { take(); act(function () { for (var i = 0; i < (parseInt(n, 10) || 1); i++) document.getElementById('para-up-btn').click(); }); }
   }, true);
