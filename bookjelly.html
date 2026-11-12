@@ -2383,9 +2383,11 @@ var CARD_TASKS = [
   { k: 'eli', label: 'el5', labelHtml: 'el<b>5</b>', title: 'ELI5',
     prompt: function (src) { return bandPrompt(src, 100, 0.6, 20, "Explain the text like I'm 5 years old", 'Simple language, short sentences.'); },
     maxWords: function (src) { return eliCap(srcWordCount(src)); } },
-  { k: 'tra', label: 'tra', title: 'Translate EN↔KR',  prompt: function (src) {
+  // Key stays 'tra' so tabs saved before the relabel still open under it.
+  { k: 'tra', label: 'kor', title: 'Translate to Korean',  prompt: function (src) {
       var w = srcWordCount(src);
-      return 'If the text is in English translate it to Korean. If it is in Korean translate it to English. '
+      return 'Translate the text into Korean. If the text is already in Korean, do not translate it; '
+        + 'treat the task as not suitable. '
         + 'Translate the whole text faithfully, matching the length of the original rather than condensing it. '
         + 'The source is ' + w + ' words; a faithful translation should come out near that length and must not '
         + 'exceed ' + mirrorCap(w) + ' words — translate, do not expand, gloss, annotate or explain. '
@@ -2763,6 +2765,10 @@ function numberedText(wraps) {
 var CITE_RULE = '\n\nThe source text is split into numbered paragraphs marked [#N]. '
   + 'Whenever you state something drawn from a specific paragraph, cite it inline as (#N). '
   + 'Cite only numbers that actually appear in the source.';
+// Appended to every built-in task. enforce() matches the "Not suitable:" prefix.
+var UNSUITABLE_RULE = '\n\nIf this task does not suit the text (for example, translating text that is '
+  + 'already in the target language, or the text is too short or not prose), do not force an answer. '
+  + 'Reply with one short sentence that starts with "Not suitable:" and says why.';
 
 // Flash a paragraph and offer a one-click return to where the reader was, via
 // a floating button that appears at the jumped-to spot (not back at the citation).
@@ -2825,6 +2831,10 @@ function generateTask(taskKey, rawSrc, o) {
   if (o.onSource) o.onSource(src, clip, startPnum);
 
   var sys = typeof t.prompt === 'function' ? t.prompt(src, o) : t.prompt;
+  // Built-in tasks may decline: a translation of text already in the target
+  // language, a "longer" of a heading, etc. The fixed prefix lets enforce()
+  // spot the decline and skip the length retry.
+  if (!t.custom) sys += UNSUITABLE_RULE;
   if (o.cites && !t.noCite) sys += CITE_RULE;
   // Neighbours are background only; length caps still come from the paragraph.
   var ctx = t.ctx && o.context;
@@ -2873,6 +2883,7 @@ function generateTask(taskKey, rawSrc, o) {
   function enforce(out) {
     var hi = t.maxWords && t.maxWords(srcForRun, o);
     var lo = t.minWords && t.minWords(srcForRun, o);
+    if (/^\s*Not suitable:/i.test(out)) return Promise.resolve(out);
     var n = srcWordCount(out);
     var over = hi && n > hi, under = lo && n < lo;
     if (!over && !under) return Promise.resolve(out);
