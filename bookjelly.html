@@ -202,6 +202,7 @@ input[type=text]:focus, input[type=password]:focus, textarea:focus, select:focus
 #search-bar span { color: var(--dim); margin-right: 4px; }
 #search-bar input { width: calc(100% - 30px); font-size: 14px; background: none; border: 0; color: var(--text); outline: none; }
 #search-bar.nomatch { border-top-color: #e5484d; }
+#search-bar.nomatch::after { content: 'no match'; position: absolute; right: 10px; top: 5px; color: #e5484d; font-size: 13px; }
 .card-actions .card-custom { font-style: italic; }
 .card-actions .card-add-prompt { font-weight: 600; }
 .prompt-form, .my-prompts .mp-row {
@@ -8956,7 +8957,8 @@ document.addEventListener('DOMContentLoaded', function () {
   function collectMatches() {
     var q = searchQ.toLowerCase(), out = [];
     document.querySelectorAll('#content-inner > .para-wrap').forEach(function (w) {
-      var el = w.firstElementChild;
+      // The text block, not the button bar placed before it.
+      var el = [].find.call(w.children, function (c) { return c.matches(BLOCK_Q); });
       if (!el) return;
       var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n;
       while ((n = tw.nextNode())) {
