@@ -8026,10 +8026,22 @@ var FONT_FAMILIES = [
   ['sans', 'Sans', ''],
   ['serif', 'Serif', "Georgia, 'Iowan Old Style', 'Times New Roman', serif"],
   ['mono', 'Mono (terminal)', "'Cascadia Mono', 'Cascadia Code', Consolas, 'SF Mono', Menlo, ui-monospace, monospace"],
-  ['system', 'System UI', "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"]
+  ['system', 'System UI', "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"],
+  ['segoe', 'Segoe UI', "'Segoe UI', system-ui, sans-serif"],
+  ['figtree', 'Figtree', "Figtree, system-ui, sans-serif"],
+  ['sfmono', 'SF Mono', "'SF Mono', SFMono-Regular, ui-monospace, Menlo, monospace"],
+  ['monaco', 'Monaco', "Monaco, Menlo, ui-monospace, monospace"],
+  ['menlo', 'Menlo', "Menlo, 'SF Mono', ui-monospace, monospace"]
 ];
 function applyFontFamily(v) {
   var f = FONT_FAMILIES.find(function (x) { return x[0] === v; });
+  // Figtree is a web font: load it from Google Fonts the first time it's picked.
+  if (v === 'figtree' && !document.getElementById('font-figtree')) {
+    var l = document.createElement('link');
+    l.id = 'font-figtree'; l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&display=swap';
+    document.head.appendChild(l);
+  }
   document.getElementById('content-inner').style.fontFamily = f ? f[2] : '';
 }
 function changeFontSize(delta) {
