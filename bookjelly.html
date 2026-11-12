@@ -3318,7 +3318,9 @@ function buildCard(opts) {
     show('ai');
     var sys = 'Answer the reader\'s question about the passage below. Ground the answer in the passage; '
       + 'if it needs outside knowledge, say so briefly. If the passage does not address the question, '
-      + 'say that plainly. Plain prose, under 150 words, no preamble.'
+      + 'say that plainly. Plain prose, under 150 words, no preamble. '
+      + 'Unless the question asks for another style, write in ASD-STE100 Simplified Technical English: '
+      + 'simple common words, short sentences, one idea per sentence, active voice.'
       + askContext()
       + (prior ? '\n\nEarlier questions and answers on this passage:\n' + prior : '')
       + '\n\nQuestion: ' + q;
@@ -8820,6 +8822,17 @@ document.addEventListener('DOMContentLoaded', function () {
     var w = curWrap();
     return selChild && w && selChild.isConnected && w.contains(selChild) ? selChild : null;
   }
+  // Switch the current AI card's tab by dir (+1 / -1), wrapping around.
+  function cardTabStep(dir) {
+    var card = document.querySelector('.llm-card.ch-top-sel'), c = curChild(), w = curWrap();
+    if (!card) card = c && c.classList.contains('llm-card') ? c : w && w.querySelector(':scope > .llm-card');
+    if (!card) return;
+    var tabs = [].filter.call(card.querySelectorAll('.card-tabs .card-tab:not(.card-new-tab)'),
+      function (b) { return !b.disabled && b.offsetParent !== null; });
+    if (!tabs.length) return;
+    var i = tabs.indexOf(card.querySelector('.card-tabs .card-tab.active'));
+    tabs[(i + dir + tabs.length) % tabs.length].click();
+  }
   function setChild(c) {
     if (selChild) selChild.classList.remove('kb-sel');
     selChild = c;
@@ -8998,6 +9011,7 @@ document.addEventListener('DOMContentLoaded', function () {
       ['M', 'Middle card'],
       ['0 / $', 'Align card top to screen top / card bottom to screen bottom'],
       ['zt / zz / zb', 'Current card to top / middle / bottom of screen'],
+      ['gt / gT', 'Next / previous tab on the current AI card'],
       [':N Enter, :NG, Ngg, NG', 'Go to card N'],
       ['{ / }, Alt+PgUp/PgDn', 'Previous / next chapter'],
       ['q', 'Toggle focus / TTS mode']
@@ -9199,6 +9213,12 @@ document.addEventListener('DOMContentLoaded', function () {
       flushOp(); // any other key: settle the pending op, then handle the key as usual
     }
     if (!e.shiftKey && book && !cnt && OP_TASKS[key]) { take(); startOp(key); return; }
+    // gt / gT: next / previous tab on the current AI card.
+    if (key === 't' && Date.now() - lastG < 600 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      take(); lastG = 0;
+      act(function () { cardTabStep(e.shiftKey ? -1 : 1); });
+      return;
+    }
     if (e.shiftKey && 'seoat'.indexOf(key) !== -1) { take(); act(function () { shiftKey(key); }); return; }
     // 0 / $: put the current card's top at the top of the screen / its bottom at
     // the bottom. 0 is only this when no count is being typed (vim: 10G).
