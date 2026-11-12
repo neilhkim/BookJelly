@@ -9214,6 +9214,14 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (key === 'z' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && book) { take(); zPend = true; return; }
     if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { take(); openKeysHelp(); return; }
+    // Esc with an AI card paragraph picked (( / )): unpick it; the whole card stays focused.
+    var pickedPara = e.key === 'Escape' && document.querySelector('.card-body .tts-sel');
+    if (pickedPara) {
+      take();
+      pickedPara.classList.remove('tts-sel');
+      aiFocusCard = pickedPara.closest('.llm-card');
+      return;
+    }
     // * with no card highlighted (none picked yet, or Esc cleared it): press
     // the chapter bar's * button.
     if (e.key === '*' && !e.ctrlKey && !e.metaKey && !e.altKey && book
