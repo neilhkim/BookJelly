@@ -845,11 +845,12 @@ body.nav-left .card-head .card-wc { order: 0; }
 .card-ask { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .card-ask .ask-sug { text-align: left; font-size: 12.5px; padding: 5px 9px; border-radius: 6px; cursor: pointer; }
 .card-ask .ask-row {
-  display: flex; align-items: center; gap: 4px; padding: 3px 3px 3px 10px;
+  display: flex; align-items: flex-end; gap: 4px; padding: 3px 3px 3px 10px;
   border: 1px solid var(--line); border-radius: 18px; background: var(--bg2);
 }
 .card-ask .ask-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); }
-.card-ask .ask-row input { flex: 1; min-width: 0; font-size: 13px; padding: 5px 0;
+.card-ask .ask-row textarea { flex: 1; min-width: 0; font-size: 13px; padding: 5px 0; font-family: inherit;
+  resize: vertical; max-height: 15em; line-height: 1.4; overflow-y: auto;
   border: 0; background: transparent; box-shadow: none; }
 .card-ask .ask-row button { border-radius: 14px; padding: 4px 12px; font-size: 13px; font-weight: 600;
   color: var(--accent); border-color: var(--accent-dim); }
@@ -3270,7 +3271,7 @@ function buildCard(opts) {
   function renderAsk() {
     if (suggestions === null) loadSuggestions();
     // Keep what the reader is typing when suggestions arrive and redraw this.
-    var oldInp = askEl.querySelector('input');
+    var oldInp = askEl.querySelector('textarea');
     var typed = oldInp ? oldInp.value : '', hadFocus = oldInp && document.activeElement === oldInp;
     askEl.innerHTML = '';
     if (!suggestions.length) {
@@ -3285,14 +3286,17 @@ function buildCard(opts) {
       askEl.appendChild(b);
     });
     var row = document.createElement('div'); row.className = 'ask-row';
-    var inp = document.createElement('input');
+    // Grows with the text (Shift+Enter for a new line); can also be dragged taller.
+    var inp = document.createElement('textarea');
+    inp.rows = 1;
     inp.placeholder = 'Ask about this passage…';
+    inp.oninput = function () { inp.style.height = 'auto'; inp.style.height = inp.scrollHeight + 'px'; };
     var go = document.createElement('button'); go.textContent = 'ask';
     function submit() { var q = inp.value.trim(); if (q) { inp.value = ''; ask(q); } }
     go.onclick = function (e) { e.stopPropagation(); submit(); };
     inp.onkeydown = function (e) {
       e.stopPropagation();
-      if (e.key === 'Enter') submit();
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); inp.style.height = ''; }
       // Esc leaves the box so the reader's keyboard shortcuts work again.
       else if (e.key === 'Escape') { e.preventDefault(); inp.blur(); }
     };
@@ -3300,6 +3304,7 @@ function buildCard(opts) {
     row.appendChild(inp); row.appendChild(go);
     askEl.appendChild(row);
     inp.value = typed;
+    if (typed) setTimeout(inp.oninput, 0);
     if (hadFocus) inp.focus({ preventScroll: true });
   }
   // Answers pile up in the tab as "Q: … / A: …", so they are saved like any
@@ -3345,7 +3350,7 @@ function buildCard(opts) {
       if (t.ask) {
         ensureTab(k); show(k);
         // Straight into the question box, so the reader can type at once.
-        var inp = askEl.querySelector('input');
+        var inp = askEl.querySelector('textarea');
         if (inp) inp.focus({ preventScroll: true });
         return;
       }
@@ -5770,7 +5775,7 @@ function goChapter(i, skipScrollReset) {
     // '*': the card with every task (and the reader's own prompts), none run.
     if (!initial) { scrollElToTop(card, true); return; }
     if (initial === 'ai') {
-      var inp = card.querySelector('.card-ask input');
+      var inp = card.querySelector('.card-ask textarea');
       if (inp) inp.focus({ preventScroll: true });
       return;
     }
@@ -5996,7 +6001,7 @@ function goChapter(i, skipScrollReset) {
             });
             c.classList.add('card-ai');
             prependCardToWrap(c, w);
-            var inp = c.querySelector('.card-ask input');
+            var inp = c.querySelector('.card-ask textarea');
             if (inp) inp.focus({ preventScroll: true });
           };
         })(blk, wrap, currentBidx);
