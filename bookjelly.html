@@ -36,10 +36,14 @@ button {
 }
 button:hover:not(:disabled) { background: var(--card); border-color: var(--accent-dim); }
 button:disabled { opacity: .4; cursor: default; }
-select, input[type=text], input[type=password] {
+select, input[type=text], input[type=password], textarea {
   font: inherit; color: var(--text); background: var(--bg2);
   border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px;
 }
+input[type=text]:focus, input[type=password]:focus, textarea:focus, select:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim);
+}
+::placeholder { color: var(--dim); opacity: 1; }
 
 /* ── App ── */
 /* Fixed to the viewport so nothing inside can make the page itself pan. */
@@ -200,12 +204,20 @@ select, input[type=text], input[type=password] {
 #search-bar.nomatch { border-top-color: #e5484d; }
 .card-actions .card-custom { font-style: italic; }
 .card-actions .card-add-prompt { font-weight: 600; }
-.prompt-form { margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
-.prompt-form textarea, .my-prompts textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; resize: vertical; }
-.prompt-form > div { display: flex; gap: 6px; flex-wrap: wrap; }
-.prompt-form input { flex: 1; min-width: 120px; }
-.my-prompts .mp-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 10px; }
-.my-prompts .mp-row input { flex: 1; }
+.prompt-form, .my-prompts .mp-row {
+  margin: 8px 0; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 8px;
+}
+.prompt-form textarea, .my-prompts textarea {
+  width: 100%; box-sizing: border-box; font-size: 13px; line-height: 1.5;
+  min-height: 3.6em; resize: vertical; background: var(--bg);
+}
+.prompt-form > div { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.prompt-form input, .my-prompts .mp-row input { flex: 1; min-width: 120px; font-size: 13px; background: var(--bg); }
+.prompt-form .pf-save { color: var(--accent); border-color: var(--accent-dim); font-weight: 600; }
+.my-prompts .mp-row { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.my-prompts .mp-row button { padding: 3px 9px; color: var(--dim); }
+.my-prompts .mp-row button:hover { color: var(--text); }
 .my-prompts .mp-empty { color: var(--dim); font-size: 13px; margin: 4px 0; }
 #keys-help { position: fixed; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.45); padding: 16px; }
 #keys-help > div { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; max-width: 640px; width: 100%; max-height: 85vh; overflow-y: auto; columns: 2 260px; column-gap: 24px; font-size: 13px; }
@@ -832,9 +844,15 @@ body.nav-left .card-head .card-wc { order: 0; }
 /* ai tab: suggested questions plus a free-text box, under the answers. */
 .card-ask { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .card-ask .ask-sug { text-align: left; font-size: 12.5px; padding: 5px 9px; border-radius: 6px; cursor: pointer; }
-.card-ask .ask-row { display: flex; gap: 6px; }
-.card-ask input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 5px 8px;
-  border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); }
+.card-ask .ask-row {
+  display: flex; align-items: center; gap: 4px; padding: 3px 3px 3px 10px;
+  border: 1px solid var(--line); border-radius: 18px; background: var(--bg2);
+}
+.card-ask .ask-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); }
+.card-ask .ask-row input { flex: 1; min-width: 0; font-size: 13px; padding: 5px 0;
+  border: 0; background: transparent; box-shadow: none; }
+.card-ask .ask-row button { border-radius: 14px; padding: 4px 12px; font-size: 13px; font-weight: 600;
+  color: var(--accent); border-color: var(--accent-dim); }
 .llm-card.folded .card-ask { display: none !important; }
 
 /* ── Sidebar tabs ── */
