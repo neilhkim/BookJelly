@@ -8963,9 +8963,11 @@ document.addEventListener('DOMContentLoaded', function () {
   // Scroll so the current card's top meets the screen top ('t'), its bottom
   // the screen bottom ('b'), or its middle the screen middle ('z').
   // Used by 0 / $ and zt / zb / zz. Returns false when there is no card.
-  function alignCard(where) {
+  // usePara: align the AI paragraph picked with ( / ) instead, if the card has one.
+  function alignCard(where, usePara) {
     var w = curWrap(), sc = document.getElementById('chapter-content');
     if (!w || !sc) return false;
+    if (usePara) w = w.querySelector('.card-body .tts-sel') || w;
     var r = w.getBoundingClientRect(), s = sc.getBoundingClientRect();
     sc.scrollBy(0, where === 't' ? r.top - s.top
       : where === 'b' ? r.bottom - s.bottom
@@ -9209,7 +9211,7 @@ document.addEventListener('DOMContentLoaded', function () {
       }
       // zt / zz / zb: current card to the top / middle / bottom of the screen.
       if ((key === 't' || key === 'z' || key === 'b') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && book) {
-        take(); alignCard(key); return;
+        take(); alignCard(key, true); return;
       }
     }
     if (key === 'z' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && book) { take(); zPend = true; return; }
