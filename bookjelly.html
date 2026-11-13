@@ -8966,8 +8966,10 @@ document.addEventListener('DOMContentLoaded', function () {
   // usePara: align the AI paragraph picked with ( / ) instead, if the card has one.
   function alignCard(where, usePara) {
     var w = curWrap(), sc = document.getElementById('chapter-content');
+    // The AI card may sit outside curWrap (e.g. a chapter-top card), so look it up directly.
+    var ai = usePara && curAiCard(), p = ai && ai.querySelector('.card-body .tts-sel');
+    if (p) w = p;
     if (!w || !sc) return false;
-    if (usePara) w = w.querySelector('.card-body .tts-sel') || w;
     var r = w.getBoundingClientRect(), s = sc.getBoundingClientRect();
     sc.scrollBy(0, where === 't' ? r.top - s.top
       : where === 'b' ? r.bottom - s.bottom
