@@ -1595,11 +1595,15 @@ var FOCUS_HISTORY_MAX = 50;
 // Set while goBackFocus is navigating, so the hop it makes is not itself
 // recorded as a new place to come back from.
 var goingBack = false;
+// Spots left by Ctrl+O / Back, newest last; Ctrl+I goes forward through them.
+// A new jump clears it.
+var focusForward = [];
 
 function pushFocusHistory(wrap, ci, bidx) {
   if (!wrap || goingBack) return;
   var top = focusHistory[focusHistory.length - 1];
   if (top && top.ci === ci && top.bidx === bidx) return;
+  focusForward.length = 0;
   focusHistory.push({ ci: ci, bidx: bidx });
   if (focusHistory.length > FOCUS_HISTORY_MAX) focusHistory.shift();
   updateFocusBackBtn();
@@ -1631,6 +1635,18 @@ function goBackFocus() {
   var prev = focusHistory.pop();
   updateFocusBackBtn();
   if (!prev) return;
+  if (lastActiveCi >= 0) focusForward.push({ ci: lastActiveCi, bidx: lastActiveBidx });
+  landAtFocus(prev);
+}
+// Ctrl+I: undo a Ctrl+O.
+function goForwardFocus() {
+  var next = focusForward.pop();
+  if (!next) return;
+  if (lastActiveCi >= 0) focusHistory.push({ ci: lastActiveCi, bidx: lastActiveBidx });
+  updateFocusBackBtn();
+  landAtFocus(next);
+}
+function landAtFocus(prev) {
   function land() {
     var w = document.querySelector('#content-inner .para-wrap[data-bidx="' + prev.bidx + '"]');
     if (!w) return;
@@ -9094,7 +9110,9 @@ document.addEventListener('DOMContentLoaded', function () {
     ['Marks', [
       ['m a–z', 'Mark card (this chapter)'],
       ['m A–Z', 'Mark card (whole book)'],
-      ["' x  ` x", 'Jump to mark x']
+      ["' x  ` x", 'Jump to mark x'],
+      ['Ctrl+O / Ctrl+I', 'Back / forward through jumps'],
+      [':marks, :jumps', 'List marks / the jump list']
     ]],
     ['Card', [
       ['p', 'Read aloud'],
@@ -9124,14 +9142,19 @@ document.addEventListener('DOMContentLoaded', function () {
   ];
   var keysHelp = document.createElement('div');
   keysHelp.id = 'keys-help';
-  keysHelp.innerHTML = '<div><input type="text" placeholder="/ filter" autocomplete="off" spellcheck="false">'
-    + KEYS_HELP.map(function (g) {
-      return '<section><h3>' + g[0] + '</h3>' + g[1].map(function (r) {
-        return '<p><kbd>' + r[0] + '</kbd><span>' + r[1] + '</span></p>';
-      }).join('') + '</section>';
-    }).join('') + '</div>';
+  keysHelp.innerHTML = '<div><input type="text" placeholder="/ filter" autocomplete="off" spellcheck="false"></div>';
   document.body.appendChild(keysHelp);
   var keysHelpIn = keysHelp.querySelector('input');
+  // Fill the popup with groups of [key, text] rows (the key help, or :marks / :jumps).
+  function renderHelp(groups) {
+    var box = keysHelp.firstChild;
+    box.querySelectorAll('section').forEach(function (x) { x.remove(); });
+    box.insertAdjacentHTML('beforeend', groups.map(function (g) {
+      return '<section><h3>' + g[0] + '</h3>' + g[1].map(function (r) {
+        return '<p><kbd>' + escHtml(r[0]) + '</kbd><span>' + escHtml(r[1]) + '</span></p>';
+      }).join('') + '</section>';
+    }).join(''));
+  }
   // Show only rows whose key or text contains the filter (ignoring case);
   // a group with no rows left is hidden too.
   function filterKeysHelp() {
@@ -9145,7 +9168,8 @@ document.addEventListener('DOMContentLoaded', function () {
       s.hidden = !any;
     });
   }
-  function openKeysHelp() {
+  function openKeysHelp(groups) {
+    renderHelp(groups || KEYS_HELP);
     keysHelpIn.value = ''; filterKeysHelp();
     keysHelpIn.style.display = 'none';
     keysHelp.style.display = 'flex';
@@ -9179,6 +9203,25 @@ document.addEventListener('DOMContentLoaded', function () {
     if (m.ci !== chIdx) { goChapter(m.ci, true); setTimeout(go, 80); } else go();
   }
 
+  // A saved spot as text, e.g. "Ch 3 · #12" (#N only for the open chapter).
+  function posLabel(ci, bidx) {
+    var w = ci === chIdx && document.querySelector('#content-inner .para-wrap[data-bidx="' + bidx + '"]');
+    return 'Ch ' + (ci + 1) + (w && w.dataset.pnum ? ' · #' + w.dataset.pnum : ' · block ' + bidx);
+  }
+  function showMarks() {
+    var d = getBookData(), m = d.marks || { local: {}, global: {} }, loc = m.local[chIdx] || {};
+    var rows = Object.keys(loc).sort().map(function (k) { return [k, posLabel(chIdx, loc[k])]; })
+      .concat(Object.keys(m.global).sort().map(function (k) { return [k, posLabel(m.global[k].ci, m.global[k].bidx)]; }));
+    openKeysHelp([['Marks', rows.length ? rows : [['', 'No marks']]]]);
+  }
+  // Like vim: older jumps count up above the current spot (>), newer ones below.
+  function showJumps() {
+    var rows = focusHistory.map(function (j, i) { return [String(focusHistory.length - i), posLabel(j.ci, j.bidx)]; });
+    if (lastActiveCi >= 0) rows.push(['>', posLabel(lastActiveCi, lastActiveBidx)]);
+    focusForward.slice().reverse().forEach(function (j, i) { rows.push([String(i + 1), posLabel(j.ci, j.bidx)]); });
+    openKeysHelp([['Jumps (Ctrl+O back, Ctrl+I forward)', rows.length ? rows : [['', 'No jumps']]]]);
+  }
+
   // Caught on window in the capture phase and stopped there, so keyboard
   // extensions (Vimium, Surfingkeys) do not also act on them; other keys
   // pass through.
@@ -9200,6 +9243,23 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     if (isTyping(e)) return;
+    // :N Enter — go to card #N (Esc or any other key cancels).
+    // :marks / :jumps (also :ju) Enter — list marks / the jump list.
+    if (numBuf !== null && !e.ctrlKey && !e.metaKey) {
+      if (/^[0-9]$/.test(key) && !/[a-z]/.test(numBuf)) { take(); numBuf += key; return; }
+      if (/^[a-z]$/.test(e.key) && !/[0-9]/.test(numBuf)) { take(); numBuf += e.key; return; }
+      if (key === 'enter' || (e.key === 'G' && /^[0-9]+$/.test(numBuf))) {
+        take();
+        var cmd = numBuf; numBuf = null;
+        if (/^marks?$/.test(cmd)) showMarks();
+        else if (/^ju(m(ps?)?)?$/.test(cmd)) showJumps();
+        else { var w = cmd ? wrapByParaNum(parseInt(cmd, 10)) : null; if (w) goToWrap(w, true); }
+        return;
+      }
+      numBuf = null;
+      if (key === 'escape') { take(); return; }
+    }
+    if (key === ':' && !e.ctrlKey && !e.metaKey) { take(); numBuf = ''; return; }
     // zm / zr (also zM / zR, vim folds): fold / unfold all AI cards; there are
     // no nested levels, so the lower and upper case do the same. Checked before
     // m starts a mark. A lone Shift (for zM) keeps the z waiting; any other key
@@ -9249,20 +9309,10 @@ document.addEventListener('DOMContentLoaded', function () {
       if (e.key === 'm' && book) { take(); markMode = 'set'; return; }
       if ((e.key === "'" || e.key === '`') && book) { take(); markMode = 'jump'; return; }
     }
-    // :N Enter — go to card #N (Esc or any other key cancels).
-    if (numBuf !== null && !e.ctrlKey && !e.metaKey) {
-      if (/^[0-9]$/.test(key)) { take(); numBuf += key; return; }
-      if (key === 'enter' || e.key === 'G') {
-        take();
-        var w = numBuf ? wrapByParaNum(parseInt(numBuf, 10)) : null;
-        numBuf = null;
-        if (w) goToWrap(w, true);
-        return;
-      }
-      numBuf = null;
-      if (key === 'escape') { take(); return; }
+    // Ctrl+O / Ctrl+I: back / forward through the jump list.
+    if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (key === 'o' || key === 'i') && book) {
+      take(); if (key === 'o') goBackFocus(); else goForwardFocus(); return;
     }
-    if (key === ':' && !e.ctrlKey && !e.metaKey) { take(); numBuf = ''; return; }
     // Ctrl+E / Ctrl+Y (vim), or unmodified [ / ]: scroll down / up a few lines
     // (left key down, right key up, matching j / k).
     var lineDown = e.ctrlKey ? key === 'e' : e.key === '[';
