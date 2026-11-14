@@ -2569,6 +2569,7 @@ function cardTask(k) {
   if (k && k.indexOf('~') !== -1) k = k.split('~')[0];
   for (var i = 0; i < CARD_TASKS.length; i++) if (CARD_TASKS[i].k === k) return CARD_TASKS[i];
   if (k && k.indexOf('u:') === 0) return customTask(k);
+  if (k && k.indexOf('x:') === 0) return oneOffTask(k);
   return CARD_TASKS[0];
 }
 
@@ -2614,11 +2615,28 @@ function customTask(k) {
   return {
     k: k, label: p.label, title: p.prompt ? 'My prompt: ' + p.prompt : 'Deleted prompt',
     custom: true, ctx: true, noCite: true,
-    prompt: function () {
-      return 'Carry out the reader\'s instruction below on the text you are given. Follow it exactly, '
-        + 'in whatever language it asks for. Give only the result: no preamble, no notes about '
-        + 'what you did, no paragraph numbers or citations.\n\nReader\'s instruction:\n' + p.prompt;
-    },
+    prompt: function () { return readerInstruction(p.prompt); },
+  };
+}
+function readerInstruction(prompt) {
+  return 'Carry out the reader\'s instruction below on the text you are given. Follow it exactly, '
+    + 'in whatever language it asks for. Give only the result: no preamble, no notes about '
+    + 'what you did, no paragraph numbers or citations.\n\nReader\'s instruction:\n' + prompt;
+}
+// One-off prompts ("Run" in the prompt form): keyed 'x:<id>', held only for
+// this page load. Never saved as a button, and their results are not stored.
+var oneOffPrompts = {};
+function addOneOffPrompt(label, prompt) {
+  var id = Date.now().toString(36);
+  oneOffPrompts[id] = { label: label, prompt: prompt };
+  return 'x:' + id;
+}
+function oneOffTask(k) {
+  var p = oneOffPrompts[k.slice(2)] || { label: '?', prompt: '' };
+  return {
+    k: k, label: p.label, title: 'One-off prompt: ' + p.prompt,
+    custom: true, ctx: true, noCite: true, oneOff: true,
+    prompt: function () { return readerInstruction(p.prompt); },
   };
 }
 function addCustomPrompt(label, prompt) {
@@ -3249,7 +3267,7 @@ function buildCard(opts) {
         tab.clip = clipInfo && clipInfo.clipped
           ? { fromPnum: startPnum, lastPnum: clipInfo.lastPnum, nextPnum: clipInfo.nextPnum }
           : null;
-        saveCardTab(opts.ci, opts.bidx, k, tab.text, tab.clip, opts.srcLabel);
+        if (!t.oneOff) saveCardTab(opts.ci, opts.bidx, k, tab.text, tab.clip, opts.srcLabel);
         if (activeKey === k) {
           setBody(out); renderRefs(out); renderClip(k);
           textShownAt = Date.now();
@@ -3451,6 +3469,7 @@ function buildCard(opts) {
     f.className = 'prompt-form';
     f.innerHTML = '<textarea rows="3" placeholder="Your instruction, e.g. 전체 글의 분위기와 용어 용례에 맞게 한글로 번역해서 써 줘"></textarea>'
       + '<div><input type="text" placeholder="Button label (optional)" maxlength="12">'
+      + '<button class="pf-once" title="Run once on this card; not saved as a button or kept">Run</button>'
       + '<button class="pf-save">Add &amp; run</button><button class="pf-cancel">Cancel</button></div>';
     f.addEventListener('click', function (e) { e.stopPropagation(); });
     actionsEl.after(f);
@@ -3464,6 +3483,13 @@ function buildCard(opts) {
       addTaskButton(k, addBtn);
       run(k);
     }
+    function runOnce() {
+      var pr = ta.value.trim();
+      if (!pr) { ta.focus(); return; }
+      f.remove();
+      run(addOneOffPrompt(lb.value.trim() || customLabelFor(pr), pr));
+    }
+    f.querySelector('.pf-once').onclick = runOnce;
     f.querySelector('.pf-save').onclick = save;
     f.querySelector('.pf-cancel').onclick = function () { f.remove(); };
     f.addEventListener('keydown', function (e) {
